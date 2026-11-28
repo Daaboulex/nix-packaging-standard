@@ -36,3 +36,41 @@ for flag in "-j \"\$cores\"" "--eval-workers \"\$workers\"" "--eval-max-memory-s
     exit 1
   fi
 done
+
+workflows=$(find "$root/.github/workflows" -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+rc=$?
+[ "$rc" -eq 0 ] || {
+  echo "check-fast-build-callers: find failed with exit $rc listing the workflows of $root" >&2
+  exit 2
+}
+[ -n "$workflows" ] || exit 0
+mapfile -t files <<<"$workflows"
+unbudgeted=$(awk -v root="$root/" '
+  FNR == 1 { held = "" }
+  {
+    if (held == "") start = FNR
+    held = held $0
+    if (sub(/\\$/, "", held)) next
+    first = match(held, /retry-transient\.sh|build-checks\.sh|bash[[:space:]]+"?\$updater"?|bash[[:space:]]+([^[:space:]]*[\/"])?update\.sh/)
+    if (first) {
+      budget = match(held, /within-build-budget\.sh/)
+      if (budget == 0 || budget > first) {
+        gsub(/[[:space:]]+/, " ", held)
+        sub(/^ /, "", held)
+        print substr(FILENAME, length(root) + 1) ":" start ": " held
+      }
+    }
+    held = ""
+  }
+' "${files[@]}")
+rc=$?
+[ "$rc" -eq 0 ] || {
+  echo "check-fast-build-callers: awk failed with exit $rc reading the workflows of $root" >&2
+  exit 2
+}
+if [ -n "$unbudgeted" ]; then
+  echo "an evaluation or a build runs outside within-build-budget.sh in:"
+  while IFS= read -r hit; do echo "  $hit"; done <<<"$unbudgeted"
+  echo "run it as bash \"\$STD/within-build-budget.sh\" bash \"\$STD/retry-transient.sh\" ...: outside the budget the Nix daemon builds with no memory limit, and a runner that runs out loses its agent and leaves no log"
+  exit 1
+fi

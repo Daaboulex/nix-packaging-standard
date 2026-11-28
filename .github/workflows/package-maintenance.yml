@@ -204,7 +204,7 @@ jobs:
       - name: Build every check for this system, retrying only a transient fetch failure
         run: |
           SYS=$(nix eval --impure --raw --expr 'builtins.currentSystem')
-          bash "$STD/retry-transient.sh" "$LOG" 13200 -- \
+          bash "$STD/within-build-budget.sh" bash "$STD/retry-transient.sh" "$LOG" 13200 -- \
             bash "$STD/build-checks.sh" "$SYS"
 
       - name: Keep an empty log when the build never started, so only a job whose runner was lost sends none
@@ -272,7 +272,7 @@ jobs:
               updater="$pinned_standard/update.sh"
               if grep -qF -- '--rehearse' "$updater"; then
                 echo "updater: $updater"
-                bash "$STD/retry-transient.sh" "$LOG" 9000 --reset-tree -- bash "$updater" --rehearse
+                bash "$STD/within-build-budget.sh" bash "$STD/retry-transient.sh" "$LOG" 9000 --reset-tree -- bash "$updater" --rehearse
                 exit
               fi
               echo "::warning::the updater was not rehearsed: the standard this lock pins ($pinned_standard) ships an update.sh without --rehearse, which would run a real update instead; the lock moves to the release branch only where inputs.std follows it, and std-follows-release names a repo where it does not"
@@ -280,7 +280,7 @@ jobs:
           fi
           echo "every pinned source no binary cache holds is fetched instead, so a source upstream removed is noticed"
           echo "ran=source-fetch" >>"$GITHUB_OUTPUT"
-          bash "$STD/retry-transient.sh" "$LOG" 9000 -- bash "$STD/fetch-uncached-sources.sh"
+          bash "$STD/within-build-budget.sh" bash "$STD/retry-transient.sh" "$LOG" 9000 -- bash "$STD/fetch-uncached-sources.sh"
 
       - name: Keep an empty log when the rehearsal never started, so only a job whose runner was lost sends none
         if: failure()

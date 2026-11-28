@@ -2077,9 +2077,34 @@ check "a commit the automation published after its own build is proven without a
 check "a head that does not evaluate fails, and reports no check as unchanged" "1 0" "$? $(wc -c <"$d/out" | tr -d ' ')"
 check "the workflow reads that failure, never an empty list from a pipe" "0" "$(grep -c '< <(bash .*checks-to-build[.]sh' "$STD/.github/workflows/package-ci.yml")"
 
+stub_budget() {
+  cat >"$1/sudo" <<'SH'
+#!/usr/bin/env bash
+case $1 in
+-n | mkdir | systemctl) exit 0 ;;
+tee) exec cat >/dev/null ;;
+esac
+exec "$@"
+SH
+  cat >"$1/systemd-run" <<'SH'
+#!/usr/bin/env bash
+while [ "$#" -gt 0 ]; do
+  case $1 in
+  -p) shift 2 ;;
+  -*) shift ;;
+  *) break ;;
+  esac
+done
+exec "$@"
+SH
+  printf '#!/usr/bin/env bash\n' >"$1/systemctl"
+  chmod +x "$1/sudo" "$1/systemd-run" "$1/systemctl"
+}
+
 echo "Test 28d: a check the source-build count leaves out is named in a warning, and the build step still builds it or fails"
 d="$WORK/t28d"
 mkdir -p "$d/bin"
+stub_budget "$d/bin"
 ci_step() {
   awk -v want="      - name: $1" '
     $0 == want { inside = 1; next }
@@ -3082,6 +3107,7 @@ check "every commit a workflow writes carries a Test line" "0" "$(
 echo "Test 49: the updater runs from the standard the repo's lock pins, the rest from the release"
 d="$WORK/t49"
 mkdir -p "$d/bin" "$d/repo/.github" "$d/locked"
+stub_budget "$d/bin"
 printf '{ "upstream": { "type": "github-release" } }\n' >"$d/repo/.github/update.json"
 cat >"$d/locked/update.sh" <<'SH'
 #!/usr/bin/env bash
@@ -3304,7 +3330,8 @@ cat >"$d/old/update.sh" <<'SH'
 #!/usr/bin/env bash
 echo updated >"$RAN"
 SH
-cp "$standard_root/retry-transient.sh" "$standard_root/classify-build-failure.sh" "$d/std/"
+stub_budget "$d/bin"
+cp "$standard_root/within-build-budget.sh" "$standard_root/retry-transient.sh" "$standard_root/classify-build-failure.sh" "$d/std/"
 cat >"$d/std/fetch-uncached-sources.sh" <<'SH'
 #!/usr/bin/env bash
 echo fetched >"$RAN"
@@ -4244,6 +4271,40 @@ SUDO_ASKS=1 budget wrapped
 check "sudo that asks for a password is refused in one line, and nothing runs as root" "2 1 1 none" "$(refused)"
 BUDGET_PATH="$d/nosys:$d/tools" budget wrapped
 check "a machine without systemctl is refused in one line, and nothing runs" "2 1 0 none" "$(refused)"
+
+echo "Test 75: every evaluation and build a workflow runs through retry-transient.sh runs within the budget, and a step that runs one outside it is refused"
+d="$WORK/t75"
+mkdir -p "$d/tree/.github/workflows"
+cp "$standard_root/build-checks.sh" "$d/tree/"
+budgeted="bash \"\$STD/within-build-budget.sh\" bash \"\$STD/retry-transient.sh\""
+check "CI builds the whole check set and the changed checks within the budget" "2" \
+  "$(grep -cF "$budgeted" "$standard_root/.github/workflows/package-ci.yml")"
+check "Maintenance builds, rehearses the updater and fetches the pinned sources within it" "3" \
+  "$(grep -cF "$budgeted" "$standard_root/.github/workflows/package-maintenance.yml")"
+check "Update runs the updater and builds within it" "2" "$(grep -cF "$budgeted" "$standard_root/.github/workflows/package-update.yml")"
+check "the standard's workflows evaluate and build within the budget alone" "0" "$(
+  bash "$standard_root/scripts/check-fast-build-callers.sh" "$standard_root" >/dev/null 2>&1
+  echo $?
+)"
+stepped() {
+  printf '%s\n' "jobs:" "  build:" "    steps:" "      - run: |" >"$d/tree/.github/workflows/w.yml"
+  printf '          %s\n' "$@" >>"$d/tree/.github/workflows/w.yml"
+  bash "$standard_root/scripts/check-fast-build-callers.sh" "$d/tree" >"$d/said" 2>&1
+  echo $?
+}
+check "a build continued over two lines within the budget passes" "0" \
+  "$(stepped "$budgeted \"\$LOG\" 13200 -- \\" "  bash \"\$STD/build-checks.sh\" \"\$SYS\"")"
+check "a build continued over two lines outside the budget is refused" "1" \
+  "$(stepped "bash \"\$STD/retry-transient.sh\" \"\$LOG\" 13200 -- \\" "  bash \"\$STD/build-checks.sh\" \"\$SYS\"")"
+check "and the refusal names the workflow and the line the step starts on" "1" "$(grep -c '^  \.github/workflows/w\.yml:5: ' "$d/said")"
+check "build-checks.sh run without retry-transient.sh outside the budget is refused" "1" "$(stepped "bash \"\$STD/build-checks.sh\" \"\$SYS\"")"
+check "the updater run outside the budget is refused" "1" "$(stepped "bash \"\$updater\" --rehearse")"
+check "a source fetch through retry-transient.sh outside the budget is refused" "1" \
+  "$(stepped "RETRY_BACKOFFS=\"60 300\" bash \"\$STD/retry-transient.sh\" \"\$LOG\" 9000 -- bash \"\$STD/fetch-uncached-sources.sh\"")"
+check "a budget inside the retry is refused, since the retry then runs outside it" "1" \
+  "$(stepped "bash \"\$STD/retry-transient.sh\" \"\$LOG\" 13200 -- bash \"\$STD/within-build-budget.sh\" bash \"\$STD/build-checks.sh\" \"\$SYS\"")"
+check "a step that only names the updater or runs after-lock-update.sh is no build" "0" \
+  "$(stepped "echo \"updater: \$updater\"" "bash \"\$STD/after-lock-update.sh\" 2>&1 | tee -a \"\$LOG\"")"
 
 echo
 echo "------------------------------------------"

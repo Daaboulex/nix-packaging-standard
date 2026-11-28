@@ -156,13 +156,13 @@ jobs:
           SYS=$(nix eval --impure --raw --expr 'builtins.currentSystem')
           todo=$(bash "$STD/scripts/checks-to-build.sh" "$BASE" "$SYS")
           if [ "$todo" = ALL ]; then
-            RETRY_BACKOFFS="60 300" bash "$STD/retry-transient.sh" "$RUNNER_TEMP/build.log" 13200 -- \
+            RETRY_BACKOFFS="60 300" bash "$STD/within-build-budget.sh" bash "$STD/retry-transient.sh" "$RUNNER_TEMP/build.log" 13200 -- \
               bash "$STD/build-checks.sh" "$SYS"
           elif [ -z "$todo" ]; then
             echo "this push changed no check for $SYS, and the commit before it was built green, so nothing is built"
           else
             mapfile -t changed <<<"$todo"
             echo "this push changed ${#changed[@]} check(s) for $SYS: ${changed[*]}"
-            RETRY_BACKOFFS="60 300" bash "$STD/retry-transient.sh" "$RUNNER_TEMP/build.log" 13200 -- \
+            RETRY_BACKOFFS="60 300" bash "$STD/within-build-budget.sh" bash "$STD/retry-transient.sh" "$RUNNER_TEMP/build.log" 13200 -- \
               nix build --no-link --keep-going --print-build-logs "${changed[@]/#/.#checks.$SYS.}"
           fi

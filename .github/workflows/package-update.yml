@@ -102,7 +102,7 @@ jobs:
             exit 1
           fi
           echo "updater: $updater"
-          bash "$STD/retry-transient.sh" "$LOG" 9000 --reset-tree -- bash "$updater"
+          bash "$STD/within-build-budget.sh" bash "$STD/retry-transient.sh" "$LOG" 9000 --reset-tree -- bash "$updater"
           EXIT_CODE=$?
           echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
           if [ -f /tmp/update-outputs.env ]; then
@@ -208,7 +208,7 @@ jobs:
       - name: Build every check for this system, retrying only a transient fetch failure
         run: |
           SYS=$(nix eval --impure --raw --expr 'builtins.currentSystem')
-          bash "$STD/retry-transient.sh" "$LOG" 13200 -- \
+          bash "$STD/within-build-budget.sh" bash "$STD/retry-transient.sh" "$LOG" 13200 -- \
             bash "$STD/build-checks.sh" "$SYS"
 
       - name: Keep an empty log when the build never started, so only a job whose runner was lost sends none
