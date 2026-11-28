@@ -4230,7 +4230,7 @@ budget() {
     WRAPPED_EXIT="${WRAPPED_EXIT:-0}" bash "$standard_root/within-build-budget.sh" "$@" >"$d/out" 2>"$d/err")
   RC=$?
 }
-refused() { echo "$RC $(grep -c '^within-build-budget: ' "$d/err") $(wc -l <"$d/calls") $([ -e "$d/argv" ] && echo ran || echo none)"; }
+refused() { echo "$RC $(grep -c '^::error::within-build-budget: ' "$d/err") $(wc -l <"$d/calls") $([ -e "$d/argv" ] && echo ran || echo none)"; }
 available() { printf 'MemTotal: 33554432 kB\nMemAvailable: %s kB\n' "$1" >"$d/meminfo"; }
 available $((16 * 1024 * 1024))
 budget wrapped "two words" "" --flag=x "\$HOME"
@@ -4262,15 +4262,15 @@ budget
 check "no command is a usage error" "2 none" "$RC $([ -e "$d/argv" ] && echo ran || echo none)"
 printf 'MemTotal: 33554432 kB\n' >"$d/meminfo"
 budget wrapped
-check "a meminfo without MemAvailable is refused in one line, and nothing runs" "2 1 0 none" "$(refused)"
+check "a meminfo without MemAvailable is refused in one line, and nothing runs" "1 1 0 none" "$(refused)"
 available $((512 * 1024))
 budget wrapped
-check "less memory available than the runner agent keeps is refused in one line, and nothing runs" "2 1 0 none" "$(refused)"
+check "less memory available than the runner agent keeps is refused in one line, and nothing runs" "1 1 0 none" "$(refused)"
 available $((16 * 1024 * 1024))
 SUDO_ASKS=1 budget wrapped
-check "sudo that asks for a password is refused in one line, and nothing runs as root" "2 1 1 none" "$(refused)"
+check "sudo that asks for a password is refused in one line, and nothing runs as root" "1 1 1 none" "$(refused)"
 BUDGET_PATH="$d/nosys:$d/tools" budget wrapped
-check "a machine without systemctl is refused in one line, and nothing runs" "2 1 0 none" "$(refused)"
+check "a machine without systemctl is refused in one line, and nothing runs" "1 1 0 none" "$(refused)"
 
 echo "Test 75: every evaluation and build a workflow runs through retry-transient.sh runs within the budget, and a step that runs one outside it is refused"
 d="$WORK/t75"

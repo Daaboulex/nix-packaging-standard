@@ -12,8 +12,9 @@ evaluation and every build share one budget and the runner agent keeps what it n
              largest process in the slice, a builder or the command, and the runner lives on
   MEMINFO    the meminfo file to read the available memory from (default /proc/meminfo)
 
-Exit: the command's own exit code, or 2 on a usage error or when the budget cannot be set (no MemAvailable,
-no passwordless sudo, no systemctl), and then the command is not run.
+Exit: the command's own exit code; 2 on a usage error; 1 when the budget cannot be set (no MemAvailable, no
+passwordless sudo, no systemctl), and then the command is not run. A caller that reads 2 as "try again later"
+must not read a missing budget that way.
 USAGE
 }
 
@@ -22,8 +23,8 @@ USAGE
   exit 2
 }
 refuse() {
-  echo "within-build-budget: $1; the command is not run without a memory budget" >&2
-  exit 2
+  echo "::error::within-build-budget: $1; the command is not run without a memory budget" >&2
+  exit 1
 }
 
 RUNNER_AGENT_RESERVE_MIB=1024
