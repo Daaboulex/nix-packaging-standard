@@ -4144,6 +4144,107 @@ update_source_patch_repo "$d"
 check "the update fails as a config error, and the log carries the heal's error" "1 config-error 1" \
   "$RC $(get "$d.run" error_type) $(grep -c '^::error::overlays/greeting.nix: malformed' "$d.run/log")"
 
+echo "Test 74: within-build-budget runs the command beside the Nix daemon in one slice the kernel bounds, and never runs it without one"
+d="$WORK/t74"
+mkdir -p "$d/bin" "$d/written" "$d/tmp" "$d/nosys" "$d/tools"
+cat >"$d/bin/sudo" <<'SH'
+#!/usr/bin/env bash
+printf 'sudo %s\n' "$*" >>"${0%/*}/../calls"
+case $1 in
+-n)
+  [ -z "${SUDO_ASKS:-}" ] || {
+    echo "sudo: a password is required" >&2
+    exit 1
+  }
+  exit 0
+  ;;
+mkdir) exit 0 ;;
+esac
+exec env -i PATH="$PATH" ${SCOPE_REFUSED:+SCOPE_REFUSED=1} "$@"
+SH
+cat >"$d/bin/tee" <<'SH'
+#!/usr/bin/env bash
+cat >"${0%/*}/../written/${1##*/}"
+SH
+cat >"$d/bin/systemctl" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+cat >"$d/bin/systemd-run" <<'SH'
+#!/usr/bin/env bash
+[ -z "${SCOPE_REFUSED:-}" ] || {
+  echo "Failed to start transient scope unit: Access denied" >&2
+  exit 1
+}
+while [ "$#" -gt 0 ]; do
+  case $1 in
+  -p) shift 2 ;;
+  -*) shift ;;
+  *) break ;;
+  esac
+done
+exec "$@"
+SH
+cat >"$d/bin/wrapped" <<'SH'
+#!/usr/bin/env bash
+printf '<%s>\n' "$@" >"${0%/*}/../argv"
+printf '%s' "$BUDGET_PROBE" >"${0%/*}/../probe"
+find "$TMPDIR" -type f >"${0%/*}/../left"
+exit "$WRAPPED_EXIT"
+SH
+chmod +x "$d/bin/"*
+cp "$d/bin/sudo" "$d/bin/tee" "$d/bin/wrapped" "$d/nosys/"
+for tool in awk bash cat env find id mktemp rm; do ln -s "$(command -v "$tool")" "$d/tools/$tool"; done
+probe=$'two  words\nand a "quote", a $dollar and a \\ backslash'
+budget() {
+  rm -f "$d/argv" "$d/probe" "$d/left" "$d/written/"*
+  : >"$d/calls"
+  (cd "$d" && PATH="${BUDGET_PATH:-$d/bin:$PATH}" MEMINFO="$d/meminfo" TMPDIR="$d/tmp" BUDGET_PROBE="$probe" \
+    WRAPPED_EXIT="${WRAPPED_EXIT:-0}" bash "$standard_root/within-build-budget.sh" "$@" >"$d/out" 2>"$d/err")
+  RC=$?
+}
+refused() { echo "$RC $(grep -c '^within-build-budget: ' "$d/err") $(wc -l <"$d/calls") $([ -e "$d/argv" ] && echo ran || echo none)"; }
+available() { printf 'MemTotal: 33554432 kB\nMemAvailable: %s kB\n' "$1" >"$d/meminfo"; }
+available $((16 * 1024 * 1024))
+budget wrapped "two words" "" --flag=x "\$HOME"
+check "the command runs and its exit code is the run's" "0" "$RC"
+check "the slice holds the available memory less what the runner agent keeps, and no swap" "[Slice]|MemoryMax=15360M|MemorySwapMax=0|" \
+  "$(tr '\n' '|' <"$d/written/stdbudget.slice")"
+check "the Nix daemon runs every build in that slice and lives on when the kernel ends one" "[Service]|Slice=stdbudget.slice|OOMPolicy=continue|" \
+  "$(tr '\n' '|' <"$d/written/stdbudget.conf")"
+check "both are written as root where systemd reads them, then the daemon is reloaded and restarted, before the command starts" \
+  "sudo -n true|sudo mkdir -p /run/systemd/system/nix-daemon.service.d|sudo tee /run/systemd/system/stdbudget.slice|sudo tee /run/systemd/system/nix-daemon.service.d/stdbudget.conf|sudo systemctl daemon-reload|sudo systemctl restart nix-daemon.service|" \
+  "$(head -6 "$d/calls" | tr '\n' '|')"
+check "the command runs in a scope of that slice as the caller's own user and group, and the scope lives on when the kernel ends a process in it" \
+  "sudo systemd-run --quiet --scope --slice=stdbudget.slice -p OOMPolicy=continue --uid=$(id -u) --gid=$(id -g)" "$(sed -n '7s/ bash -c .*//p' "$d/calls")"
+slice=$(sed -n 's/.*--slice=\([^ ]*\).*/\1/p' "$d/calls")
+check "the slice's name holds no dash, since systemd nests a dashed name under a parent slice" "no dash" \
+  "$(case $slice in *-*) echo dash ;; *) echo no dash ;; esac)"
+check "sudo is never asked to keep the environment, which one runner image refuses" "0" "$(grep -cE '^sudo (-E|--preserve-env)' "$d/calls")"
+check "the command and its arguments arrive intact" "<two words>|<>|<--flag=x>|<\$HOME>|" "$(tr '\n' '|' <"$d/argv")"
+check "the caller's environment arrives whole, though sudo passes none of it" "$probe" "$(cat "$d/probe")"
+check "the scope removes the environment file before the command starts, and the run leaves no file in the temp folder" "0 0" \
+  "$(wc -l <"$d/left") $(find "$d/tmp" -type f | wc -l)"
+check "the run says the budget it set" "1" "$(grep -c '^within-build-budget: evaluation and builds share 15360 MiB' "$d/out")"
+WRAPPED_EXIT=137 budget wrapped
+check "a command the kernel ended reports its own 137 and leaves no file in the temp folder" "137 0" "$RC $(find "$d/tmp" -type f | wc -l)"
+SCOPE_REFUSED=1 budget wrapped
+check "a scope systemd refuses fails the run with its own error, runs nothing and leaves no file in the temp folder" "1 none 1 0" \
+  "$RC $([ -e "$d/argv" ] && echo ran || echo none) $(grep -c '^Failed to start transient scope unit' "$d/err") $(find "$d/tmp" -type f | wc -l)"
+budget
+check "no command is a usage error" "2 none" "$RC $([ -e "$d/argv" ] && echo ran || echo none)"
+printf 'MemTotal: 33554432 kB\n' >"$d/meminfo"
+budget wrapped
+check "a meminfo without MemAvailable is refused in one line, and nothing runs" "2 1 0 none" "$(refused)"
+available $((512 * 1024))
+budget wrapped
+check "less memory available than the runner agent keeps is refused in one line, and nothing runs" "2 1 0 none" "$(refused)"
+available $((16 * 1024 * 1024))
+SUDO_ASKS=1 budget wrapped
+check "sudo that asks for a password is refused in one line, and nothing runs as root" "2 1 1 none" "$(refused)"
+BUDGET_PATH="$d/nosys:$d/tools" budget wrapped
+check "a machine without systemctl is refused in one line, and nothing runs" "2 1 0 none" "$(refused)"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"
