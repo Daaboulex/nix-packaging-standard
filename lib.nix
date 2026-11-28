@@ -142,6 +142,19 @@ rec {
       touch "$out"
     '';
 
+  sourceContainsPatch =
+    {
+      pkgs,
+      src,
+      patch,
+    }:
+    pkgs.runCommand "source-contains-patch" { inherit src; } ''
+      unpackPhase
+      cd "$sourceRoot"
+      patch -R --dry-run --force -p1 -i ${patch}
+      touch "$out"
+    '';
+
   # requirements.txt coverage gate for env+source python apps: an app shipped
   # as python.withPackages + upstream source has no wheel metadata, so
   # pythonRuntimeDepsCheckHook never runs -- a new upstream requirement ships

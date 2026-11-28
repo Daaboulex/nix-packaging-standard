@@ -1340,6 +1340,37 @@ and 8c to 8e). The message names the file, the line and the path; either add
 that file to `meta.owns` because it goes with the fix, or drop the reference.
 A reference by a bare file name from the same directory is not seen.
 
+A temporary patch to the packaged source is such a unit: its `overlay` adds the
+patch to the repo's own package, `meta.owns` names the patch, and its
+`dropWhenBuilds` is `std.lib.sourceContainsPatch { pkgs, src, patch }`. That
+derivation builds only when the patch applies in reverse to the unpacked
+source, which means the source already carries the change; it never builds the
+package. A patch that applies neither way keeps the fix, and the package build
+fails on it. A fix file is imported on its own, so it reaches `std.lib`
+through its flake:
+
+```nix
+{
+  meta = {
+    reason = "foo 2.3 crashes on an empty config; upstream merged the fix after the release";
+    added = "2026-11-28";
+    owns = [ "empty-config.patch" ];
+  };
+  dropWhenBuilds =
+    pkgs:
+    (builtins.getFlake (toString ../.)).inputs.std.lib.sourceContainsPatch {
+      inherit pkgs;
+      inherit (pkgs.foo) src;
+      patch = ../empty-config.patch;
+    };
+  overlay = _final: prev: {
+    foo = prev.foo.overrideAttrs (o: {
+      patches = (o.patches or [ ]) ++ [ ../empty-config.patch ];
+    });
+  };
+}
+```
+
 The repo composes `overlays.default` = its permanent glue + every fix, and
 exports `overlays.probe` = the glue alone. `heal-overlays.sh`, run by the
 Maintenance workflow, probes every fix against the glue plus every OTHER fix,

@@ -4002,6 +4002,31 @@ check "the standard's own CONTRIBUTING.md begins with that head" "yes" \
 check "the README names it as the scratch place" "1" "$(grep -c 'is the one scratch place' "$standard_root/README.md")"
 check "and says the temp folder lives on the runtime dir, which systemd sizes at 10 percent of RAM" "1" "$(grep -c 'systemd sizes at 10 percent of RAM' "$standard_root/README.md")"
 
+echo "Test 72: sourceContainsPatch builds only on a source that already carries the patch, and is no fixed-output derivation"
+d="$WORK/t72"
+mkdir -p "$d/released" "$d/merged"
+printf 'hello\n' >"$d/released/greeting.txt"
+printf 'hello, world\n' >"$d/merged/greeting.txt"
+cat >"$d/greeting.patch" <<'PATCH'
+--- a/greeting.txt
++++ b/greeting.txt
+@@ -1 +1 @@
+-hello
++hello, world
+PATCH
+pinned_nixpkgs=$(nix eval --impure --raw --expr "(builtins.getFlake \"$standard_root\").inputs.nixpkgs.outPath")
+helper_for_source() {
+  printf '(import (/. + "%s/lib.nix")).sourceContainsPatch { pkgs = import (/. + "%s") { system = builtins.currentSystem; }; src = /. + "%s"; patch = /. + "%s/greeting.patch"; }' \
+    "$standard_root" "$pinned_nixpkgs" "$1" "$d"
+}
+check "the derivation is not fixed-output" "false" "$(nix eval --impure --expr "($(helper_for_source "$d/released")) ? outputHash" 2>"$d/eval.log")"
+nix build --no-link --impure --expr "$(helper_for_source "$d/released")" >"$d/released.log" 2>&1
+rc=$?
+check "it fails to build while the patch still applies forward, and patch names the hunk" "1 yes" \
+  "$rc $(grep -q 'hunk FAILED' "$d/released.log" && echo yes || echo no)"
+nix build --no-link --impure --expr "$(helper_for_source "$d/merged")" >"$d/merged.log" 2>&1
+check "it builds once the source carries the change" "0" "$?"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"
