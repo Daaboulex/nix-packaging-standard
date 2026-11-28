@@ -4340,6 +4340,15 @@ readme_flat=$(tr '\n' ' ' <"$standard_root/README.md")
 check "the README names the class with what it means, and its evidence among the causes" "1 1" \
   "$(grep -oF "\`out-of-memory\` when the kernel ended a build that passed the memory the run may use" <<<"$readme_flat" | wc -l) $(grep -oF "for \`out-of-memory\` the builder's \`Killed\` line" <<<"$readme_flat" | wc -l)"
 
+echo "Test 77: the README says what the memory budget is, that the kernel enforces it and what a run then reports, and lists within-build-budget.sh"
+ci_model=$(awk '/^## / { inside = ($0 == "## CI model") } inside' "$standard_root/README.md" | tr '\n' ' ')
+check "the CI model names the budget and what it holds" "1" \
+  "$(grep -oF "Evaluation and builds share one memory budget (\`within-build-budget.sh\`)" <<<"$ci_model" | wc -l)"
+check "it says the kernel enforces it, and what a build and an evaluation it ends then report" "1 1 1" \
+  "$(grep -oF 'The kernel enforces it' <<<"$ci_model" | wc -l) $(grep -oF "\`builder failed with exit code 137\`, which the report classes \`out-of-memory\`" <<<"$ci_model" | wc -l) $(grep -oF 'an evaluation it ends fails the step with exit code 137' <<<"$ci_model" | wc -l)"
+check "the scripts table has a row for within-build-budget.sh" "1" \
+  "$(grep -c "^| \`within-build-budget.sh\` | \*(run from here)\* | " "$standard_root/README.md")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

@@ -353,6 +353,7 @@ checks.module-eval-nixos = inputs.std.lib.nixosModuleCheck {
 | `write-option-reference.sh` | *(run from here)* | Write `docs/OPTIONS.md` from the modules a flake names under `std.option-reference`, by evaluating the page the check renders; a flake that names none is left alone |
 | `classify-build-failure.sh` | *(run from here; retired copy `scripts/classify-build-failure.sh`)* | Name a red run's failure class and enumerate its failed targets |
 | `retry-transient.sh` | *(run from here)* | Run an updater or a build, retrying only a `transient-infra` failure within a time budget, optionally from the checked-out tree, and leave the final attempt as the log |
+| `within-build-budget.sh` | *(run from here)* | Run a command and the Nix daemon in one systemd slice whose memory the kernel bounds, so evaluation and every build share one budget and a build past it is ended instead of the runner; the command never runs when the budget cannot be set |
 | `fetch-uncached-sources.sh` | *(run from here)* | Build each fixed-output derivation the dry run of the flake's packages and checks for this system would build, so on a store nothing was restored into every pinned source no binary cache holds is fetched from upstream; a plan it cannot read fails |
 | `name-standard-gap.sh` | *(run from here)* | Print a notice naming both commits when the standard a workflow runs at is not the one the consumer's `flake.lock` pins, so the lag between the workflows and the checks, hooks and lib is read on the run; the first job of CI, Maintenance and Update runs it |
 | `declared-runners.sh` | *(run from here; retired copy `scripts/declared-runners.sh`)* | Name a GitHub runner for every system the flake declares checks on, refusing an unknown system or a flake that does not evaluate |
@@ -550,6 +551,17 @@ A package whose `meta.platforms` excludes a declared arch is simply not built
 there (declared == built, per system *and* per package). There
 is no per-repo build target, no archetype conditional, and no binary-cache token:
 `cache.nixos.org` substitutes every unmodified dependency for free.
+
+Evaluation and builds share one memory budget (`within-build-budget.sh`): the
+Nix daemon, where every build runs, and the step's own command run in one
+systemd slice capped at the memory available when the step starts, less a
+fixed reserve for the runner agent, with no swap. The kernel enforces it and
+ends the largest process in the slice: a build it ends fails with Nix's
+`builder failed with exit code 137`, which the report classes `out-of-memory`,
+and the next build runs; an evaluation it ends fails the step with exit
+code 137. The runner lives on either way, where a hosted runner that ran out
+of memory reported only that it lost communication with the server, with no
+log.
 
 The Nix store of each declared system is kept in the Actions cache under one
 key rule, the runner's system and a hash of `flake.lock` and every `*.nix`
