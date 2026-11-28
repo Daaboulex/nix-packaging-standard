@@ -95,6 +95,10 @@ if at=$(grep -n -m1 -E "nix_fast_build:EVAL: [0-9]+ successes, [1-9]|error: Fail
     END { print last }
   ' "$NET" | sed 's/^[[:space:]]*//' | cut -c1-300)
 fi
+match out-of-memory -E 'builder failed with exit code 137([^0-9]|$)'
+if [ "$class" = out-of-memory ]; then
+  match out-of-memory -E 'line [0-9]+: +[0-9]+ Killed( |$)'
+fi
 match compile-error -E '\.(c|cc|cpp|cxx|h|hh|hpp|hxx):[0-9]+:[0-9]+: (fatal )?error: |\[-Werror(=[a-z0-9-]+)?\]'
 match setup-hook-error -F 'Builder called die:'
 match sandbox-download -F 'file DOWNLOAD cannot compute hash on failed download'

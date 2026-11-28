@@ -1203,7 +1203,8 @@ failed attributes of every runner and the failed derivations
 (`eval-error`, `build-error`, `check-error` when only checks failed and no
 package, `updater-error`, `runner-error` when a setup step failed, `runner-lost`
 when a failed job sent no log), and a log pattern only refines it
-(`transient-infra`, `source-not-found`, `compile-error`, `sandbox-download`,
+(`transient-infra`, `source-not-found`, `out-of-memory` when the kernel ended a
+build that passed the memory the run may use, `compile-error`, `sandbox-download`,
 `setup-hook-error`, `upstream-rerelease-hash-mismatch`, in an update
 `updater-missed-hash`, `nixpkgs-package-drop`, `missing-python-dep`,
 `requirements-coverage`, `python-metadata-version-mismatch`,
@@ -1684,8 +1685,9 @@ plus a `CHANGELOG.md`).
   `missing-python-dep` the dependency the check found missing, for
   `setup-hook-error` the hook's own `die` message, for `eval-error` the last
   `error:` line of the trace, for `source-not-found` the URL the builder
-  tried), ahead of the first error and the log tail. The first error is the
-  failing builder's block from Nix, ending on the builder's last lines.
+  tried, for `out-of-memory` the builder's `Killed` line), ahead of the first
+  error and the log tail. The first error is the failing builder's block from
+  Nix, ending on the builder's last lines.
 - A private repo past its included Actions minutes cannot report anything:
   GitHub refuses to start every job, the report job too. `fleet-audit` names
   such a run as refused at the spending limit; the weekly Fleet CI watch runs

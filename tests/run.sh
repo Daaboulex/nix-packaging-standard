@@ -4306,6 +4306,40 @@ check "a budget inside the retry is refused, since the retry then runs outside i
 check "a step that only names the updater or runs after-lock-update.sh is no build" "0" \
   "$(stepped "echo \"updater: \$updater\"" "bash \"\$STD/after-lock-update.sh\" 2>&1 | tee -a \"\$LOG\"")"
 
+echo "Test 76: a build the kernel ended past the run's memory is out-of-memory, quoting the builder's Killed line"
+d="$WORK/t76"
+mkdir -p "$d"
+cat >"$d/fast.log" <<'LOG'
+holds-four-gib> /build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 1:     5 Killed                     python3 -c "held = bytearray(b'x') * (4 * 1024 ** 3); print(len(held))"
+holds-four-gib> error: Cannot build '/nix/store/6mpry7l4h6axqw6wi78rx83zdrhy3glz-holds-four-gib.drv'.
+holds-four-gib>        Reason: builder failed with exit code 137.
+ERROR:nix_fast_build:Failed attributes: .#checks.x86_64-linux.holds-four-gib
+LOG
+cat >"$d/plain.log" <<'LOG'
+holds-four-gib> /build/.attr-0l2nkwhif96f51f4amnlf414lhl4rv9vh8iffyp431v6s28gsr90: line 1:     5 Killed                     python3 -c "held = bytearray(b'x') * (4 * 1024 ** 3); print(len(held))"
+error: Cannot build '/nix/store/6mpry7l4h6axqw6wi78rx83zdrhy3glz-holds-four-gib.drv'.
+       Reason: builder failed with exit code 137.
+LOG
+sed -n 2,3p "$d/plain.log" >"$d/reason.log"
+sed 's/exit code 137/exit code 1/' "$d/fast.log" >"$d/own.log"
+killed=$(sed -n 1p "$d/fast.log")
+classified() {
+  : >"$d/out.env"
+  GITHUB_OUTPUT="$d/out.env" bash "$CLASSIFY" "$@" >"$d/clog" 2>&1
+  echo "$(get "$d" class) | $(get "$d" evidence)"
+}
+check "a builder the kernel ended under nix-fast-build is out-of-memory, not the check-error its failed check gives, and quotes its Killed line" \
+  "out-of-memory | $killed" "$(classified "$d/fast.log" build-error)"
+check "the same builder failing on its own exit code keeps the check-error" "check-error" "$(classified "$d/own.log" build-error | sed 's/ |.*//')"
+check "a plain nix build the kernel ended is out-of-memory, not the build-error of its step, and quotes its Killed line" \
+  "out-of-memory | $killed" "$(classified "$d/plain.log" build-error)"
+check "with no Killed line in the log, the evidence is Nix's reason" "out-of-memory | Reason: builder failed with exit code 137." \
+  "$(classified "$d/reason.log" build-error)"
+check "in an update it is out-of-memory too" "out-of-memory" "$(classified --update "$d/plain.log" updater-error | sed 's/ |.*//')"
+readme_flat=$(tr '\n' ' ' <"$standard_root/README.md")
+check "the README names the class with what it means, and its evidence among the causes" "1 1" \
+  "$(grep -oF "\`out-of-memory\` when the kernel ended a build that passed the memory the run may use" <<<"$readme_flat" | wc -l) $(grep -oF "for \`out-of-memory\` the builder's \`Killed\` line" <<<"$readme_flat" | wc -l)"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"
