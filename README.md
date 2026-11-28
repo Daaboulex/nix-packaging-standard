@@ -1392,6 +1392,12 @@ land together or neither does: green pushes both in one commit, red pushes
 nothing, so the fixes stay, and files a `maintenance` issue naming what was kept
 and which healed removals were not pushed. Nothing is ever dropped blind.
 
+The Update run heals too: `update.sh` runs the same probe after it moved the
+packaged source and before its first build, so a source patch upstream has
+merged is removed in the update's own commit instead of failing its build. It
+probes the committed lock, so a fix needed only on a newer nixpkgs is committed
+together with that lock, or the next update drops it.
+
 Fail-closed by construction: a fix with no predicate, with both, with malformed
 `meta`, with a `meta.owns` entry that is not a tracked file, with a file outside
 it naming one of its files, with a `dropWhenBuilds` that cannot even evaluate, or with a

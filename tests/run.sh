@@ -4027,6 +4027,123 @@ check "it fails to build while the patch still applies forward, and patch names 
 nix build --no-link --impure --expr "$(helper_for_source "$d/merged")" >"$d/merged.log" 2>&1
 check "it builds once the source carries the change" "0" "$?"
 
+echo "Test 73: the updater drops a fix whose patch the moved source already carries, before it builds"
+mkdir -p "$WORK/t73-std"
+cp "$standard_root/lib.nix" "$WORK/t73-std/lib.nix"
+printf '{ outputs = _: { lib = import ./lib.nix; }; }\n' >"$WORK/t73-std/flake.nix"
+cat >"$WORK/t73-nix-update" <<'SH'
+#!/usr/bin/env bash
+sed -i 's/version = "1.0.0"/version = "1.1.0"/' package.nix
+SH
+chmod +x "$WORK/t73-nix-update"
+sys=$(nix eval --impure --raw --expr 'builtins.currentSystem')
+source_patch_repo() {
+  mkdir -p "$1/.github" "$1/overlays" "$1/upstream/1.0.0" "$1/upstream/1.1.0"
+  printf 'hello\n' >"$1/upstream/1.0.0/greeting.txt"
+  printf '%s\n' "$2" >"$1/upstream/1.1.0/greeting.txt"
+  printf '1.1.0\n' >"$1/upstream/1.1.0/VERSION"
+  cp "$WORK/t72/greeting.patch" "$1/greeting.patch"
+  cp "$WORK/t16/.github/update.json" "$1/.github/update.json"
+  cat >"$1/flake.nix" <<NIX
+{
+  inputs.nixpkgs.url = "path:$pinned_nixpkgs";
+  inputs.std.url = "path:$WORK/t73-std";
+  outputs =
+    { self, nixpkgs, ... }:
+    let
+      fixes =
+        if builtins.pathExists ./overlays then
+          map (n: (import (./overlays + "/\${n}")).overlay) (builtins.attrNames (builtins.readDir ./overlays))
+        else
+          [ ];
+    in
+    {
+      overlays.probe = final: _prev: { greeting = final.callPackage ./package.nix { }; };
+      overlays.default = nixpkgs.lib.composeManyExtensions ([ self.overlays.probe ] ++ fixes);
+      packages.$sys.default =
+        (import nixpkgs { system = "$sys"; overlays = [ self.overlays.default ]; }).greeting;
+    };
+}
+NIX
+  cat >"$1/package.nix" <<'NIX'
+{ stdenvNoCC }:
+stdenvNoCC.mkDerivation (finalAttrs: {
+  pname = "greeting";
+  version = "1.0.0";
+  src = ./upstream + "/${finalAttrs.version}";
+  dontBuild = true;
+  installPhase = "mkdir $out && cp greeting.txt $out/";
+})
+NIX
+  cat >"$1/overlays/greeting.nix" <<'NIX'
+{
+  meta = {
+    reason = "greeting 1.0.0 greets nobody; upstream merged the greeting after the release";
+    added = "2026-11-28";
+    owns = [ "greeting.patch" ];
+  };
+  dropWhenBuilds =
+    pkgs:
+    (builtins.getFlake (toString ../.)).inputs.std.lib.sourceContainsPatch {
+      inherit pkgs;
+      inherit (pkgs.greeting) src;
+      patch = ../greeting.patch;
+    };
+  overlay = _final: prev: {
+    greeting = prev.greeting.overrideAttrs (o: {
+      patches = (o.patches or [ ]) ++ [ ../greeting.patch ];
+    });
+  };
+}
+NIX
+  (cd "$1" && git init -q && git add -A && nix flake lock && git add -A &&
+    git -c user.name=t -c user.email=t@localhost commit -qm fixture) >"$1.setup.log" 2>&1 || {
+    echo "  fixture setup failed:"
+    sed "s/^/    /" "$1.setup.log"
+  }
+}
+update_source_patch_repo() {
+  mkdir -p "$1.run"
+  (cd "$1" && GITHUB_OUTPUT="$1.run/out.env" NIX_UPDATE="$WORK/t73-nix-update" bash "$UPDATE" >"$1.run/log" 2>&1)
+  RC=$?
+}
+fix_files() { [ -f "$1/overlays/greeting.nix" ] && [ -f "$1/greeting.patch" ] && echo present || echo gone; }
+d="$WORK/t73"
+source_patch_repo "$d" "hello, world"
+update_source_patch_repo "$d"
+check "the update succeeds" "0 true" "$RC $(get "$d.run" updated)"
+check "the fix and the patch it owns are gone, staged as removed for the update's own commit" "D  greeting.patch|D  overlays/greeting.nix|" \
+  "$(git -C "$d" status --porcelain -- greeting.patch overlays | tr '\n' '|')"
+check "the log names the healed fix, and none of the heal's outputs lands among the updater's" "1 0" \
+  "$(grep -c '^==> overlays/greeting.nix: HEALED' "$d.run/log") $(grep -cE '^(kept|healed)=' "$d.run/out.env")"
+
+echo "Test 73b: a moved source the patch still applies to keeps the fix and is built with it"
+d="$WORK/t73b"
+source_patch_repo "$d" "hello"
+update_source_patch_repo "$d"
+check "the update succeeds and the fix stays" "0 true present 1" \
+  "$RC $(get "$d.run" updated) $(fix_files "$d") $(grep -cx '==> overlays/greeting.nix: still needed' "$d.run/log")"
+built=$(cd "$d" && nix build --no-link --print-out-paths .#default 2>"$d.run/built.log")
+check "the moved source is built with the patch applied" "1.1.0 hello, world" \
+  "$(grep -oP 'version = "\K[^"]+' "$d/package.nix") $(cat "$built/greeting.txt")"
+
+echo "Test 73c: a patch that neither applies nor reverse-applies to the moved source fails the update as a build error and keeps the fix"
+d="$WORK/t73c"
+source_patch_repo "$d" "goodbye"
+update_source_patch_repo "$d"
+check "the update fails as a build error, and the log names the hunk patch could not apply" "1 build-error yes" \
+  "$RC $(get "$d.run" error_type) $(grep -q 'hunk FAILED' "$d.run/log" && echo yes || echo no)"
+check "and the fix stays" "present 1" "$(fix_files "$d") $(grep -cx '==> overlays/greeting.nix: still needed' "$d.run/log")"
+
+echo "Test 73d: a fix the heal cannot judge fails the update with the heal's own error"
+d="$WORK/t73d"
+source_patch_repo "$d" "hello, world"
+printf '{ overlay = _final: _prev: { }; }\n' >"$d/overlays/greeting.nix"
+git -C "$d" -c user.name=t -c user.email=t@localhost commit -qam "a fix without meta or predicate"
+update_source_patch_repo "$d"
+check "the update fails as a config error, and the log carries the heal's error" "1 config-error 1" \
+  "$RC $(get "$d.run" error_type) $(grep -c '^::error::overlays/greeting.nix: malformed' "$d.run/log")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

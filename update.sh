@@ -11,6 +11,7 @@ OUTPUT_FILE="${GITHUB_OUTPUT:-/tmp/update-outputs.env}"
 : >"$OUTPUT_FILE"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 output() {
   case "$2" in
@@ -69,6 +70,18 @@ check_suite() {
     output "error_type" "eval-error"
   fi
   return 1
+}
+
+heal_fixes() {
+  [ "$MODE" != rehearse ] || return 0
+  local heal_outputs
+  heal_outputs=$(mktemp -p "$scratch")
+  log "Heal: the temporary fixes in overlays/, judged against the moved source"
+  if ! GITHUB_OUTPUT="$heal_outputs" bash "$here/heal-overlays.sh"; then
+    err "heal-overlays.sh could not judge the temporary fixes against the moved source"
+    output "error_type" "config-error"
+    return 1
+  fi
 }
 
 rehearse_sources() {
@@ -459,6 +472,7 @@ if [ -z "$VARIANT_ASSETS" ] && [ "$TRACK_ONLY" != "true" ] &&
   fi
   log "Update found: $CURRENT_VERSION -> $NEW_VERSION (nix-update)"
   output "updated" "true"
+  heal_fixes || exit 1
   log "Step 1/2: nix flake check"
   if ! check_suite; then
     exit 1
@@ -1147,6 +1161,8 @@ if [ -n "$PYREQ_FILE" ]; then
     fi
   fi
 fi
+
+heal_fixes || exit 1
 
 # --- Verification chain --------------------------------------------------
 log "Step 1/3: nix flake check"

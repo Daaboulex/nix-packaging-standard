@@ -36,9 +36,11 @@ set -uo pipefail
 # INSIDE the lock-update job, right after `nix flake update`, so every fix is
 # judged against the inputs the repo is moving TO -- probing the committed lock
 # instead would read a fix needed only on the NEW nixpkgs as healed, drop it,
-# and re-break on the next bump. The caller's single verification build then
-# gates the lock bump and the removals together, restoring the fixes if that
-# build is red.
+# and re-break on the next bump. update.sh runs it the same way after it moved
+# the packaged source and before it builds, so a patch upstream has merged is
+# dropped instead of failing the update. The caller's single verification
+# build then gates the bump and the removals together, restoring the fixes if
+# that build is red.
 #
 # Contract: exit 0 = ran (see outputs), exit 1 = malformed fix / probe error /
 # failed removal (fail closed), exit 2 = environment error. Outputs
@@ -149,7 +151,7 @@ for f in "${files[@]}"; do
     }
   fi
   if [ "$verdict" = "true" ]; then
-    log "overlays/${name}.nix: HEALED — nixpkgs provides this again; removing"
+    log "overlays/${name}.nix: HEALED — no longer needed; removing"
     healed+=("$name")
     removed+=("$f" "${owned[@]}")
   else
