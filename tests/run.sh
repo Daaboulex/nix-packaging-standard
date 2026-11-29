@@ -2084,7 +2084,12 @@ case $1 in
 -n | mkdir | systemctl) exit 0 ;;
 tee) exec cat >/dev/null ;;
 esac
-exec "$@"
+arguments=()
+for argument in "$@"; do
+  [ "$argument" != /proc/self/oom_score_adj ] || argument=/dev/null
+  arguments+=("$argument")
+done
+exec "${arguments[@]}"
 SH
   cat >"$1/systemd-run" <<'SH'
 #!/usr/bin/env bash
@@ -4224,9 +4229,9 @@ cp "$d/bin/sudo" "$d/bin/tee" "$d/bin/wrapped" "$d/nosys/"
 for tool in awk bash cat env find id mktemp rm; do ln -s "$(command -v "$tool")" "$d/tools/$tool"; done
 probe=$'two  words\nand a "quote", a $dollar and a \\ backslash'
 budget() {
-  rm -f "$d/argv" "$d/probe" "$d/left" "$d/written/"*
+  rm -f "$d/argv" "$d/probe" "$d/left" "$d/adj" "$d/written/"*
   : >"$d/calls"
-  (cd "$d" && PATH="${BUDGET_PATH:-$d/bin:$PATH}" MEMINFO="$d/meminfo" TMPDIR="$d/tmp" BUDGET_PROBE="$probe" \
+  (cd "$d" && PATH="${BUDGET_PATH:-$d/bin:$PATH}" MEMINFO="$d/meminfo" OOM_SCORE_ADJ="$d/adj" TMPDIR="$d/tmp" BUDGET_PROBE="$probe" \
     WRAPPED_EXIT="${WRAPPED_EXIT:-0}" bash "$standard_root/within-build-budget.sh" "$@" >"$d/out" 2>"$d/err")
   RC=$?
 }
@@ -4234,6 +4239,7 @@ refused() { echo "$RC $(grep -c '^::error::within-build-budget: ' "$d/err") $(wc
 available() { printf 'MemTotal: 33554432 kB\nMemAvailable: %s kB\n' "$1" >"$d/meminfo"; }
 available $((16 * 1024 * 1024))
 budget wrapped "two words" "" --flag=x "\$HOME"
+check "the command starts with the kernel's neutral preference, not the runner's mark that ends a job's processes first" "0" "$(cat "$d/adj" 2>&1)"
 check "the command runs and its exit code is the run's" "0" "$RC"
 check "the slice holds the whole available memory in MiB, and no swap" "[Slice]|MemoryMax=16384M|MemorySwapMax=0|" \
   "$(tr '\n' '|' <"$d/written/stdbudget.slice")"
@@ -4243,7 +4249,7 @@ check "both are written as root where systemd reads them, then the daemon is rel
   "sudo -n true|sudo mkdir -p /run/systemd/system/nix-daemon.service.d|sudo tee /run/systemd/system/stdbudget.slice|sudo tee /run/systemd/system/nix-daemon.service.d/stdbudget.conf|sudo systemctl daemon-reload|sudo systemctl restart nix-daemon.service|" \
   "$(head -6 "$d/calls" | tr '\n' '|')"
 check "the command runs in a scope of that slice as the caller's own user and group, and the scope lives on when the kernel ends a process in it" \
-  "sudo systemd-run --quiet --scope --slice=stdbudget.slice -p OOMPolicy=continue --uid=$(id -u) --gid=$(id -g)" "$(sed -n '7s/ bash -c .*//p' "$d/calls")"
+  "systemd-run --quiet --scope --slice=stdbudget.slice -p OOMPolicy=continue --uid=$(id -u) --gid=$(id -g)" "$(sed -n '7s/.* \(systemd-run .*\) bash -c .*/\1/p' "$d/calls")"
 slice=$(sed -n 's/.*--slice=\([^ ]*\).*/\1/p' "$d/calls")
 check "the slice's name holds no dash, since systemd nests a dashed name under a parent slice" "no dash" \
   "$(case $slice in *-*) echo dash ;; *) echo no dash ;; esac)"

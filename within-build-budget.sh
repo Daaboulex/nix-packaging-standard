@@ -11,6 +11,7 @@ evaluation and every build share one budget and a build past it is ended instead
   budget     all the memory available when it starts, in whole MiB, with no swap; past it the kernel ends the
              largest process in the slice, a builder or the command, and the runner lives on
   MEMINFO    the meminfo file to read the available memory from (default /proc/meminfo)
+  OOM_SCORE_ADJ  the file the command's kill preference is written to (default /proc/self/oom_score_adj)
 
 Exit: the command's own exit code; 2 on a usage error; 1 when the budget cannot be set (no MemAvailable or less
 than one MiB of it, no passwordless sudo, no systemctl), and then the command is not run. A caller that reads 2
@@ -47,5 +48,7 @@ callers_environment=$(mktemp)
 trap 'rm -f "$callers_environment"' EXIT
 declare -px >"$callers_environment"
 # why: one runner image refuses sudo -E, so the environment reaches the scope as a file it reads and removes
-sudo systemd-run --quiet --scope --slice="$slice" -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" \
+# why: the runner marks a job's processes as the first the kernel ends, which under one limit would end the command that drives the builds instead of the build holding the memory
+sudo bash -c 'echo 0 >"$1" && shift && exec "$@"' within-build-budget "${OOM_SCORE_ADJ:-/proc/self/oom_score_adj}" \
+  systemd-run --quiet --scope --slice="$slice" -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" \
   bash -c 'source "$1"; rm -f "$1"; shift; exec "$@"' within-build-budget "$callers_environment" "$@"
