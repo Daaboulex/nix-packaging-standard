@@ -4,17 +4,17 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 within-build-budget - run a command and the Nix daemon in one systemd slice whose memory the kernel bounds, so
-evaluation and every build share one budget and the runner agent keeps what it needs to stay alive.
+evaluation and every build share one budget and a build past it is ended instead of the runner.
 
   within-build-budget.sh <command> [argument]...
 
-  budget     the available memory less RUNNER_AGENT_RESERVE_MIB, with no swap; past it the kernel ends the
+  budget     all the memory available when it starts, in whole MiB, with no swap; past it the kernel ends the
              largest process in the slice, a builder or the command, and the runner lives on
   MEMINFO    the meminfo file to read the available memory from (default /proc/meminfo)
 
-Exit: the command's own exit code; 2 on a usage error; 1 when the budget cannot be set (no MemAvailable, no
-passwordless sudo, no systemctl), and then the command is not run. A caller that reads 2 as "try again later"
-must not read a missing budget that way.
+Exit: the command's own exit code; 2 on a usage error; 1 when the budget cannot be set (no MemAvailable or less
+than one MiB of it, no passwordless sudo, no systemctl), and then the command is not run. A caller that reads 2
+as "try again later" must not read a missing budget that way.
 USAGE
 }
 
@@ -27,11 +27,10 @@ refuse() {
   exit 1
 }
 
-RUNNER_AGENT_RESERVE_MIB=1024
 available_kib=$(awk '/^MemAvailable:/ { print $2 }' "${MEMINFO:-/proc/meminfo}")
 [[ $available_kib =~ ^[0-9]+$ ]] || refuse "no MemAvailable in ${MEMINFO:-/proc/meminfo}"
-budget_mib=$((available_kib / 1024 - RUNNER_AGENT_RESERVE_MIB))
-[ "$budget_mib" -gt 0 ] || refuse "$((available_kib / 1024)) MiB available leaves nothing beside the $RUNNER_AGENT_RESERVE_MIB MiB the runner agent keeps"
+budget_mib=$((available_kib / 1024))
+[ "$budget_mib" -gt 0 ] || refuse "less than one MiB available in ${MEMINFO:-/proc/meminfo}"
 for tool in systemctl systemd-run; do
   command -v "$tool" >/dev/null || refuse "no $tool on PATH"
 done

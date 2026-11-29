@@ -554,8 +554,9 @@ is no per-repo build target, no archetype conditional, and no binary-cache token
 
 Evaluation and builds share one memory budget (`within-build-budget.sh`): the
 Nix daemon, where every build runs, and the step's own command run in one
-systemd slice capped at the memory available when the step starts, less a
-fixed reserve for the runner agent, with no swap. The kernel enforces it and
+systemd slice capped at all the memory available when the step starts, with
+no swap and no fixed reserve held back, since any fixed number would be a
+guess. The kernel enforces it and
 ends the largest process in the slice: a build it ends fails with Nix's
 `builder failed with exit code 137`, which the report classes `out-of-memory`,
 and the next build runs; an evaluation it ends fails the step with exit

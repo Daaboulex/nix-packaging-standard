@@ -4235,7 +4235,7 @@ available() { printf 'MemTotal: 33554432 kB\nMemAvailable: %s kB\n' "$1" >"$d/me
 available $((16 * 1024 * 1024))
 budget wrapped "two words" "" --flag=x "\$HOME"
 check "the command runs and its exit code is the run's" "0" "$RC"
-check "the slice holds the available memory less what the runner agent keeps, and no swap" "[Slice]|MemoryMax=15360M|MemorySwapMax=0|" \
+check "the slice holds the whole available memory in MiB, and no swap" "[Slice]|MemoryMax=16384M|MemorySwapMax=0|" \
   "$(tr '\n' '|' <"$d/written/stdbudget.slice")"
 check "the Nix daemon runs every build in that slice and lives on when the kernel ends one" "[Service]|Slice=stdbudget.slice|OOMPolicy=continue|" \
   "$(tr '\n' '|' <"$d/written/stdbudget.conf")"
@@ -4252,7 +4252,8 @@ check "the command and its arguments arrive intact" "<two words>|<>|<--flag=x>|<
 check "the caller's environment arrives whole, though sudo passes none of it" "$probe" "$(cat "$d/probe")"
 check "the scope removes the environment file before the command starts, and the run leaves no file in the temp folder" "0 0" \
   "$(wc -l <"$d/left") $(find "$d/tmp" -type f | wc -l)"
-check "the run says the budget it set" "1" "$(grep -c '^within-build-budget: evaluation and builds share 15360 MiB' "$d/out")"
+check "the run says the budget it set" "1" "$(grep -c '^within-build-budget: evaluation and builds share 16384 MiB' "$d/out")"
+check "no reserve is held back anywhere in the script" "0" "$(grep -ciE 'reserve|RUNNER_AGENT' "$standard_root/within-build-budget.sh")"
 WRAPPED_EXIT=137 budget wrapped
 check "a command the kernel ended reports its own 137 and leaves no file in the temp folder" "137 0" "$RC $(find "$d/tmp" -type f | wc -l)"
 SCOPE_REFUSED=1 budget wrapped
@@ -4263,9 +4264,12 @@ check "no command is a usage error" "2 none" "$RC $([ -e "$d/argv" ] && echo ran
 printf 'MemTotal: 33554432 kB\n' >"$d/meminfo"
 budget wrapped
 check "a meminfo without MemAvailable is refused in one line, and nothing runs" "1 1 0 none" "$(refused)"
-available $((512 * 1024))
+available 512
 budget wrapped
-check "less memory available than the runner agent keeps is refused in one line, and nothing runs" "1 1 0 none" "$(refused)"
+check "less than one MiB available is refused in one line, and nothing runs" "1 1 0 none" "$(refused)"
+printf 'MemTotal: 33554432 kB\nMemAvailable: unknown kB\n' >"$d/meminfo"
+budget wrapped
+check "a MemAvailable that is not a number is refused in one line, and nothing runs" "1 1 0 none" "$(refused)"
 available $((16 * 1024 * 1024))
 SUDO_ASKS=1 budget wrapped
 check "sudo that asks for a password is refused in one line, and nothing runs as root" "1 1 1 none" "$(refused)"
