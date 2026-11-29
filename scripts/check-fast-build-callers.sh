@@ -30,7 +30,7 @@ if ! grep -qx 'build-checks.sh' <<<"$callers"; then
   exit 1
 fi
 
-for flag in "-j \"\$cores\"" "--eval-workers \"\$workers\"" "--eval-max-memory-size \"\$EVAL_MAX_MEMORY_MIB\""; do
+for flag in "-j \"\$tasks\"" "--eval-workers \"\$workers\"" "--eval-max-memory-size \"\$EVAL_MAX_MEMORY_MIB\""; do
   if ! grep -qF -- "$flag" "$root/build-checks.sh"; then
     echo "build-checks.sh does not pass $flag to nix-fast-build, so nix-fast-build falls back to a default that ignores the machine"
     exit 1

@@ -4353,6 +4353,115 @@ check "it says the kernel enforces it, and what a build and an evaluation it end
 check "the scripts table has a row for within-build-budget.sh" "1" \
   "$(grep -c "^| \`within-build-budget.sh\` | \*(run from here)\* | " "$standard_root/README.md")"
 
+echo "Test 78: a build the kernel ended runs again at once one step narrower, down to one build on one core, and the run names the width it fit at"
+d="$WORK/t78"
+mkdir -p "$d/tree"
+git -C "$d/tree" init -q
+printf 'pin=old\n' >"$d/tree/version.txt"
+git -C "$d/tree" add version.txt
+git -C "$d/tree" -c user.name=t -c user.email=t@localhost commit -qm base
+cp "$WORK/t76/fast.log" "$d/killed.log"
+cat >"$d/fake.sh" <<'SH'
+echo call >>"$FAKE_DIR/calls"
+call=$(($(wc -l <"$FAKE_DIR/calls")))
+printf '%s' "${BUILD_WIDTH-unset}" >"$FAKE_DIR/width.$call"
+printf '%s' "${NIX_CONFIG-}" >"$FAKE_DIR/config.$call"
+echo $(($(git status --porcelain | wc -l))) >"$FAKE_DIR/dirty.$call"
+touch "stray.$call"
+echo "seen=$call" >>"$GITHUB_OUTPUT"
+[ -z "$FAKE_SLEEP" ] || sleep "$FAKE_SLEEP"
+read -ra plan <<<"$FAKE_PLAN"
+echo "attempt $call"
+case ${plan[call - 1]} in
+built) exit 0 ;;
+killed) cat "$FAKE_DIR/killed.log" ;;
+transient) echo "curl: (6) Could not resolve host: upstream.example" ;;
+failed) echo "error: builder failed with exit code 2" ;;
+esac
+exit $((100 + call))
+SH
+narrowing() { # narrowing <plan> <budget-seconds> [--reset-tree]
+  local plan=$1
+  shift
+  rm -f "$d/calls" "$d/log" "$d/width."* "$d/config."* "$d/dirty."*
+  : >"$d/outputs"
+  git -C "$d/tree" clean -qfd
+  (
+    cd "$d/tree" && unset NIX_CONFIG BUILD_WIDTH && { [ -z "${HELD:-}" ] || export NIX_CONFIG="$HELD"; } &&
+      FAKE_DIR="$d" FAKE_PLAN="$plan" FAKE_SLEEP="${FAKE_SLEEP:-}" GITHUB_OUTPUT="$d/outputs" RETRY_BACKOFFS="${BACKOFFS:-0 0}" \
+        bash "$RETRY" "$d/log" "$@" -- bash "$d/fake.sh" >"$d/out" 2>&1
+  )
+  RC=$?
+}
+calls() { echo $(($(wc -l <"$d/calls"))); }
+seen() { echo "$(cat "$d/width.$1")|$(tr '\n' ';' <"$d/config.$1")"; }
+said() { grep -cxF -- "$1" "$d/out"; }
+narrowed_once="::warning::the kernel ended a build past the memory budget at full width (exit 101); running it again at once with one build at a time"
+narrowed_twice="::warning::the kernel ended a build past the memory budget with one build at a time (exit 102); running it again at once with one build at a time on one core"
+fit_one_build="::notice::the run fit the memory budget only with one build at a time; its builds have outgrown full width"
+fit_one_core="::notice::the run fit the memory budget only with one build at a time on one core; its builds have outgrown full width"
+narrowing "killed built" 600
+check "a build the kernel ended at full width runs once more and passes" "0 2" "$RC $(calls)"
+check "the first attempt runs as wide as the machine, the second with one build at a time" "unset| one-build|max-jobs = 1" "$(seen 1) $(seen 2)"
+check "the narrowing says what was ended and the width that comes next" "1" "$(said "$narrowed_once")"
+check "the run says it fit the budget only with one build at a time" "1" "$(said "$fit_one_build")"
+HELD="keep-going = true" narrowing "killed killed built" 600
+check "ended twice, it runs a third time and passes" "0 3" "$RC $(calls)"
+check "each narrowing adds its line after the NIX_CONFIG the caller set" \
+  "unset|keep-going = true one-build|keep-going = true;max-jobs = 1 one-core|keep-going = true;max-jobs = 1;cores = 1" "$(seen 1) $(seen 2) $(seen 3)"
+check "it says both narrowings, and that the run fit only on one core" "1 1 1" "$(said "$narrowed_once") $(said "$narrowed_twice") $(said "$fit_one_core")"
+narrowing "killed killed killed" 600
+check "ended at every width, the run stops after the third attempt with that attempt's exit code" "103 3" "$RC $(calls)"
+check "and says a single build on one core alone passed the budget, with no notice of a fit" "1 0" \
+  "$(said "::error::a single build on one core alone passed the memory budget (exit 103), so this runner cannot build it") $(grep -c '^::notice::' "$d/out")"
+: >"$d/out.env"
+GITHUB_OUTPUT="$d/out.env" bash "$CLASSIFY" "$d/log" >"$d/clog" 2>&1
+check "the log holds the last attempt alone, and the report classes it out-of-memory" "attempt 3 out-of-memory" "$(grep '^attempt ' "$d/log") $(get "$d" class)"
+FAKE_SLEEP=1 narrowing "killed built" 1
+check "a time budget that cannot hold another attempt stops the narrowing, and says so" "101 1 1" \
+  "$RC $(calls) $(grep -cE '^::warning::not narrowing: another [0-9]+s attempt would pass the 1s budget$' "$d/out")"
+narrowing "failed built" 600
+check "a failure that is not out-of-memory is not narrowed" "101 1 0" "$RC $(calls) $(grep -c '^::warning::' "$d/out")"
+BACKOFFS=0 narrowing "killed transient built" 600
+check "a transient failure after a narrowing retries at the same width, and the narrowing spent no backoff" "0 3 one-build|max-jobs = 1" \
+  "$RC $(calls) $(seen 3)"
+check "and the run says it fit only with one build at a time" "1" "$(said "$fit_one_build")"
+BACKOFFS=900 narrowing "killed killed built" 600
+check "a narrowing waits for no backoff" "0 3" "$RC $(calls)"
+narrowing "killed built" 600 --reset-tree
+check "with --reset-tree the narrowed attempt starts from the checked-out tree with empty outputs" "0 0 seen=2" \
+  "$(cat "$d/dirty.1") $(cat "$d/dirty.2") $(cat "$d/outputs")"
+narrowing "killed built" 600
+check "without it the narrowed attempt sees what the ended one left" "1" "$(cat "$d/dirty.2")"
+
+echo "Test 79: build-checks runs one build task at the width a narrowed run sets, and refuses a width it does not know"
+d="$WORK/t79"
+mkdir -p "$d/bin"
+cat >"$d/bin/nix" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >"$NIX_ARGS"
+STUB
+chmod +x "$d/bin/nix"
+printf 'MemTotal: 99999999 kB\nMemAvailable: %s kB\n' $((16 * 1024 * 1024)) >"$d/meminfo"
+at_width() { # at_width [BUILD_WIDTH=<width>]
+  : >"$d/args"
+  (cd "$d" && env -u BUILD_WIDTH "$@" PATH="$d/bin:$PATH" MEMINFO="$d/meminfo" NIX_ARGS="$d/args" \
+    bash "$standard_root/build-checks.sh" x86_64-linux >"$d/out" 2>"$d/err")
+  RC=$?
+}
+sized() { sed -n 's/.* -j \([0-9]*\) --eval-workers \([0-9]*\) .*/\1 \2/p' "$d/args"; }
+at_width
+full=$(sized)
+check "unset, it runs one build task per core and names no narrower width" "0 $(nproc) 0" "$RC ${full% *} $(grep -c 'one build at a time' "$d/out")"
+at_width BUILD_WIDTH=one-build
+check "one-build runs one build task, with the evaluation workers the memory gives" "0 1 ${full#* }" "$RC $(sized)"
+check "and its first lines say it builds one at a time" "1" "$(head -2 "$d/out" | grep -c ', narrowed to one build at a time$')"
+at_width BUILD_WIDTH=one-core
+check "one-core runs one build task, with the evaluation workers the memory gives" "0 1 ${full#* }" "$RC $(sized)"
+check "and its first lines say it builds one at a time on one core" "1" "$(head -2 "$d/out" | grep -c ', narrowed to one build at a time on one core$')"
+at_width BUILD_WIDTH=wide
+check "any other width is a usage error in one line, and nothing is built" "2 1 0" "$RC $(wc -l <"$d/err") $(wc -c <"$d/args")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

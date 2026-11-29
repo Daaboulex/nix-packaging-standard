@@ -13,6 +13,8 @@ names the machine: processor, cores, available memory and, on a hosted runner, t
                core; each worker restarts once it passes EVAL_MAX_MEMORY_MIB
   build        one build task per core; how many builds really run at once stays nix's own max-jobs
 
+  BUILD_WIDTH  one-build or one-core: one build task, the width retry-transient.sh narrows a run to after the
+               kernel ended a build; unset, the full width above
   MEMINFO      the meminfo file to read the available memory from (default /proc/meminfo)
   CPUINFO      the cpuinfo file to read the processor's name from (default /proc/cpuinfo)
 
@@ -31,6 +33,15 @@ EVAL_MAX_MEMORY_MIB=4096
 EVAL_WORKER_MIB=$((EVAL_MAX_MEMORY_MIB * 3 / 2))
 
 cores=$(nproc)
+case ${BUILD_WIDTH:-} in
+'') tasks=$cores narrowed="" ;;
+one-build) tasks=1 narrowed=", narrowed to one build at a time" ;;
+one-core) tasks=1 narrowed=", narrowed to one build at a time on one core" ;;
+*)
+  echo "build-checks: BUILD_WIDTH '$BUILD_WIDTH' is neither one-build nor one-core" >&2
+  exit 2
+  ;;
+esac
 available_kib=$(awk '/^MemAvailable:/ { print $2 }' "${MEMINFO:-/proc/meminfo}")
 [[ $available_kib =~ ^[0-9]+$ ]] || {
   echo "build-checks: no MemAvailable in ${MEMINFO:-/proc/meminfo}" >&2
@@ -48,7 +59,7 @@ processor=$(awk -F'[[:space:]]*:[[:space:]]*' '
 ' "${CPUINFO:-/proc/cpuinfo}")
 
 echo "build-checks: runner $processor, $cores core(s), $((available_kib / 1024)) MiB available${ImageVersion:+, image ${ImageOS:-} $ImageVersion}"
-echo "build-checks: $workers evaluation worker(s) for $((available_kib / 1024)) MiB available, $cores build task(s) for $cores core(s)"
+echo "build-checks: $workers evaluation worker(s) for $((available_kib / 1024)) MiB available, $tasks build task(s) for $cores core(s)$narrowed"
 exec nix run --inputs-from . nixpkgs#nix-fast-build -- \
-  -j "$cores" --eval-workers "$workers" --eval-max-memory-size "$EVAL_MAX_MEMORY_MIB" \
+  -j "$tasks" --eval-workers "$workers" --eval-max-memory-size "$EVAL_MAX_MEMORY_MIB" \
   --skip-cached --no-nom --flake ".#checks.$system"

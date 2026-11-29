@@ -352,7 +352,7 @@ checks.module-eval-nixos = inputs.std.lib.nixosModuleCheck {
 | `after-lock-update.sh` | *(run from here; retired copy `scripts/after-lock-update.sh`)* | Run the flake's `apps.<system>.after-lock-update` when it declares one, then `write-option-reference.sh`, and stage the tracked files they rewrote |
 | `write-option-reference.sh` | *(run from here)* | Write `docs/OPTIONS.md` from the modules a flake names under `std.option-reference`, by evaluating the page the check renders; a flake that names none is left alone |
 | `classify-build-failure.sh` | *(run from here; retired copy `scripts/classify-build-failure.sh`)* | Name a red run's failure class and enumerate its failed targets |
-| `retry-transient.sh` | *(run from here)* | Run an updater or a build, retrying only a `transient-infra` failure within a time budget, optionally from the checked-out tree, and leave the final attempt as the log |
+| `retry-transient.sh` | *(run from here)* | Run an updater or a build, retrying a `transient-infra` failure and running an `out-of-memory` one again narrower within a time budget, optionally from the checked-out tree, and leave the final attempt as the log |
 | `within-build-budget.sh` | *(run from here)* | Run a command and the Nix daemon in one systemd slice whose memory the kernel bounds, so evaluation and every build share one budget and a build past it is ended instead of the runner; the command never runs when the budget cannot be set |
 | `fetch-uncached-sources.sh` | *(run from here)* | Build each fixed-output derivation the dry run of the flake's packages and checks for this system would build, so on a store nothing was restored into every pinned source no binary cache holds is fetched from upstream; a plan it cannot read fails |
 | `name-standard-gap.sh` | *(run from here)* | Print a notice naming both commits when the standard a workflow runs at is not the one the consumer's `flake.lock` pins, so the lag between the workflows and the checks, hooks and lib is read on the run; the first job of CI, Maintenance and Update runs it |
@@ -562,7 +562,14 @@ ends the largest process in the slice: a build it ends fails with Nix's
 and the next build runs; an evaluation it ends fails the step with exit
 code 137. The runner lives on either way, where a hosted runner that ran out
 of memory reported only that it lost communication with the server, with no
-log.
+log. A run whose build the kernel ended does not fail on it: most memory
+pressure comes from several builds at once, so `retry-transient.sh` runs the
+step's command again at once with one build at a time, and when the kernel
+ends one again, with one build at a time on one core. A run that passed only
+narrowed leaves a notice naming the width it fit at: its builds have outgrown
+the runner at full width. When a single build on one core is ended too, the
+run fails with that attempt's `out-of-memory` and an error saying this runner
+cannot build it.
 
 The Nix store of each declared system is kept in the Actions cache under one
 key rule, the runner's system and a hash of `flake.lock` and every `*.nix`
@@ -1244,8 +1251,8 @@ mirror that refused before another served the file, or a substituter that
 recovered, cannot make a real failure transient. nix-fast-build prefixes every
 line with the attribute it builds, so its streamed lines no longer say which
 derivation wrote them: of a failed attribute only Nix's own error blocks are
-read. It is the one thing every retry
-retries on: CI, Maintenance, Update and its verify build all run through
+read. It is the one failure every retry
+backs off for: CI, Maintenance, Update and its verify build all run through
 `retry-transient.sh` (`tests/run.sh` Test 29). The Update retry starts again from
 the checked-out tree with empty step outputs, so a retry never reads a failed
 attempt's rewrite as already up to date, and no retry starts unless it fits the
