@@ -150,6 +150,9 @@ jobs:
             echo "::warning::$B derivations build from source -- a flake.lock bump moved ahead of cache.nixos.org."
           fi
 
+      - name: Allow unprivileged user namespaces, which bwrap needs to build or run a wrapped program
+        run: bash "$STD/allow-user-namespaces.sh"
+
       - name: Build the checks this push changed, or every check when the commit before it is not proven
         env:
           BASE: ${{ github.event.before }}

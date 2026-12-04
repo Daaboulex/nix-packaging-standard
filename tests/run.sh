@@ -5143,6 +5143,21 @@ check "every workflow step that runs the updater hands it the run's token" "" \
 check "the step check finds a step that runs the updater without the token" "1" \
   "$(printf "      - name: run\n        run: bash \"\$updater\"\n      - name: next\n" >"$d/workflow.yml" && updater_steps_without_token "$d/workflow.yml" | grep -c 'name: run')"
 
+echo "Test 102: every job that builds checks or runs the updater first lets bwrap make a user namespace, through one script"
+jobs_building_before_namespaces() {
+  awk '
+    /^  [A-Za-z0-9_-]+:$/ { job = $1; allowed = 0 }
+    /allow-user-namespaces\.sh/ { allowed = 1 }
+    /build-checks\.sh|bash "\$updater"/ { if (!allowed) print FILENAME ": " job }
+  ' "$1" | sort -u
+}
+check "every such job runs allow-user-namespaces.sh before it builds or updates" "" \
+  "$(for w in "$standard_root"/.github/workflows/package-*.yml; do jobs_building_before_namespaces "$w"; done)"
+check "the restriction is lifted in one script, not copied into a workflow" "0" \
+  "$(cat "$standard_root"/.github/workflows/*.yml | grep -c 'apparmor_restrict_unprivileged_userns')"
+check "the job check finds a job that builds checks without lifting it" "1" \
+  "$(printf "jobs:\n  build:\n    steps:\n      - run: bash \"\$STD/build-checks.sh\" x\n" >"$d/jobs.yml" && jobs_building_before_namespaces "$d/jobs.yml" | grep -c 'build:')"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

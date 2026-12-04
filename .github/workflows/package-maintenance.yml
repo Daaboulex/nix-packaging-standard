@@ -219,6 +219,9 @@ jobs:
           save: ${{ needs.gate.outputs.store == 'save' }}
           gc-max-store-size-linux: 4G
 
+      - name: Allow unprivileged user namespaces, which bwrap needs to build or run a wrapped program
+        run: bash "$STD/allow-user-namespaces.sh"
+
       - name: Build every check for this system, retrying only a transient fetch failure
         run: |
           SYS=$(nix eval --impure --raw --expr 'builtins.currentSystem')
@@ -265,17 +268,8 @@ jobs:
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "candidate"
           fi
 
-      - name: Allow unprivileged user namespaces, which bwrap needs to run a verified binary
-        run: |
-          for knob in kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined; do
-            f="/proc/sys/${knob//.//}"
-            [ -e "$f" ] || continue
-            sudo sysctl -w "$knob=0"
-          done
-          unshare --user --map-root-user true || {
-            echo "::error::this runner refuses an unprivileged user namespace, so nothing wrapped in bwrap can be verified here"
-            exit 1
-          }
+      - name: Allow unprivileged user namespaces, which bwrap needs to build or run a wrapped program
+        run: bash "$STD/allow-user-namespaces.sh"
 
       - name: Rehearse an update to the version already pinned with the updater the refreshed lock pins, else fetch every pinned source no binary cache holds, on a store nothing was restored into, retrying only a transient fetch failure
         id: rehearsal

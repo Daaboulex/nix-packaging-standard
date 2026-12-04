@@ -75,18 +75,9 @@ jobs:
         with:
           extra-conf: lazy-trees = false
 
-      - name: Allow unprivileged user namespaces, which bwrap needs to run a verified binary
+      - name: Allow unprivileged user namespaces, which bwrap needs to build or run a wrapped program
         if: steps.cadence.outputs.run == 'yes'
-        run: |
-          for knob in kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined; do
-            f="/proc/sys/${knob//.//}"
-            [ -e "$f" ] || continue
-            sudo sysctl -w "$knob=0"
-          done
-          unshare --user --map-root-user true || {
-            echo "::error::this runner refuses an unprivileged user namespace, so nothing wrapped in bwrap can be verified here"
-            exit 1
-          }
+        run: bash "$STD/allow-user-namespaces.sh"
 
       - name: Run the updater, retrying only a transient fetch failure
         id: update
@@ -203,6 +194,9 @@ jobs:
           primary-key: nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/flake.lock', '**/*.nix') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-${{ runner.arch }}-
           save: false
+
+      - name: Allow unprivileged user namespaces, which bwrap needs to build or run a wrapped program
+        run: bash "$STD/allow-user-namespaces.sh"
 
       - name: Build every check for this system, retrying only a transient fetch failure
         run: |
