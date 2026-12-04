@@ -4948,6 +4948,68 @@ check "git in a folder there that is no repository finds none above it" "128" "$
   echo $?
 )"
 
+echo "Test 90: the updater and the heal write their outputs to GITHUB_OUTPUT or to their own stdout, the Update step reads no file under a fixed name, and a custom updater's outputs reach the step"
+d="$WORK/t90"
+mkdir -p "$d/bin" "$d/healless" "$d/repo/.github" "$d/repo/scripts"
+cp -r "$FIXTURES/update-json/ambiguous" "$d/ambiguous"
+(cd "$d/ambiguous" && env -u GITHUB_OUTPUT bash "$UPDATE" --check-config >"$d/outputs" 2>"$d/refusal")
+check "the updater without GITHUB_OUTPUT refuses as it does with one" "1" "$?"
+check "and prints its outputs on its stdout" "1" "$(grep -cx 'error_type=config-error' "$d/outputs")"
+(cd "$d/ambiguous" && env -u GITHUB_OUTPUT bash "$UPDATE" --check-config >"$d/both" 2>&1)
+check "with stdout and stderr in one file, both its outputs and its refusal stay there" "1 1" \
+  "$(grep -cx 'error_type=config-error' "$d/both") $(grep -c 'is set in more than one file' "$d/both")"
+check "the updater names no file under the temp directory" "0" "$(grep -c '/tmp/' "$UPDATE")"
+(cd "$d/healless" && env -u GITHUB_OUTPUT bash "$HEAL" >"$d/heal" 2>&1)
+check "heal-overlays with stdout and stderr in one file keeps both its outputs and its log line" "1 1 1" \
+  "$(grep -cx 'kept=' "$d/heal") $(grep -cx 'healed=' "$d/heal") $(grep -c '^==> No overlays/' "$d/heal")"
+awk '
+  $0 == "      - name: Run the updater, retrying only a transient fetch failure" { inside = 1; next }
+  inside && /^      - / { exit }
+  inside && /^        run: \|$/ { body = 1; next }
+  body { sub(/^          /, ""); print }
+' "$standard_root/.github/workflows/package-update.yml" >"$d/step.sh"
+check "the Update step reads no file under the temp directory" "0" "$(grep -c '/tmp/' "$d/step.sh")"
+cat >"$d/bin/sudo" <<'SH'
+#!/usr/bin/env bash
+case $1 in
+-n | mkdir | systemctl) exit 0 ;;
+tee) exec cat >/dev/null ;;
+esac
+arguments=()
+for argument in "$@"; do
+  [ "$argument" != /proc/self/oom_score_adj ] || argument=/dev/null
+  arguments+=("$argument")
+done
+exec env -i PATH="$PATH" "${arguments[@]}"
+SH
+cat >"$d/bin/systemd-run" <<'SH'
+#!/usr/bin/env bash
+while [ "$#" -gt 0 ]; do
+  case $1 in
+  -p) shift 2 ;;
+  -*) shift ;;
+  *) break ;;
+  esac
+done
+exec "$@"
+SH
+printf '#!/usr/bin/env bash\n' >"$d/bin/systemctl"
+chmod +x "$d/bin/"*
+printf '{ "upstream": { "type": "custom" } }\n' >"$d/repo/.github/update.json"
+cat >"$d/repo/scripts/update.sh" <<SH
+#!/usr/bin/env bash
+set -euo pipefail
+OUTPUT_FILE="\${GITHUB_OUTPUT:-$d/update-outputs.env}"
+: >"\$OUTPUT_FILE"
+output() { echo "\$1=\$2" >>"\$OUTPUT_FILE"; }
+output updated true
+output new_version 2.0
+SH
+(cd "$d/repo" && PATH="$d/bin:$PATH" STD="$standard_root" LOG="$d/log" GITHUB_OUTPUT="$d/out" bash "$d/step.sh" >"$d/step.log" 2>&1)
+check "a custom updater that falls back to a fixed file without GITHUB_OUTPUT runs in the Update step, through the budget whose sudo passes no environment" "0" "$?"
+check "and its outputs reach the step's GITHUB_OUTPUT once each, beside the exit code" "updated=true|new_version=2.0|exit_code=0|" "$(tr '\n' '|' <"$d/out")"
+check "and it never writes its fallback file" "no" "$([ -e "$d/update-outputs.env" ] && echo yes || echo no)"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

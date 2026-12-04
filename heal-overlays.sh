@@ -48,10 +48,17 @@ set -uo pipefail
 #   kept=<names>   healed=<names>
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUTPUT_FILE="${GITHUB_OUTPUT:-/dev/stdout}"
-output() { echo "$1=$2" >>"$OUTPUT_FILE"; }
 log() { echo "==> $*"; }
 err() { echo "::error::$*"; }
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  exec {outputs}>>"$GITHUB_OUTPUT" || {
+    err "could not open GITHUB_OUTPUT ($GITHUB_OUTPUT) to write the outputs"
+    exit 2
+  }
+else
+  exec {outputs}>&1
+fi
+output() { echo "$1=$2" >&"$outputs"; }
 
 output "kept" ""
 output "healed" ""

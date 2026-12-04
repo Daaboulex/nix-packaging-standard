@@ -1627,8 +1627,13 @@ plus a `CHANGELOG.md`).
   issue (`error_type: stalled`), so a permanent failure cannot hide behind the
   transient exit indefinitely (eden-nix#13: a 404 reported as exit 2 kept the
   Update run green for two months while the pin stood still).
-- Outputs (to `$GITHUB_OUTPUT`): `updated`, `old_version`, `new_version`,
-  `package_name`, `upstream_url`, `error_type`.
+- Outputs (to `$GITHUB_OUTPUT`, or to stdout without one): `updated`,
+  `old_version`, `new_version`, `package_name`, `upstream_url`, `error_type`.
+  The Update step reads them from `$GITHUB_OUTPUT` alone, never from a file
+  under a fixed name, which two runs on one machine would share. The runner
+  sets it for the step, and the memory budget and the retry carry it to the
+  updater, so a custom updater writes there too and the fallback file it may
+  name for a run without one is never written in the step.
 - `--check-config` runs every check the updater makes before it fetches,
   `config-error` and `version-read` alike, and stops there: no network, no file
   written. `std-update-json` runs it on the repo's own tree, so a config the

@@ -7,8 +7,12 @@ set -euo pipefail
 # canonical repo). Contract: exit 0 = success / no update, exit 1 = update
 # failed, exit 2 = network or API error (retry next run).
 
-OUTPUT_FILE="${GITHUB_OUTPUT:-/tmp/update-outputs.env}"
-: >"$OUTPUT_FILE"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  : >"$GITHUB_OUTPUT"
+  exec {outputs}>>"$GITHUB_OUTPUT"
+else
+  exec {outputs}>&1
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,7 +24,7 @@ output() {
     exit 1
     ;;
   esac
-  echo "$1=$2" >>"$OUTPUT_FILE"
+  echo "$1=$2" >&"$outputs"
 }
 log() { echo "==> $*" >&2; }
 warn() { echo "::warning::$*" >&2; }
