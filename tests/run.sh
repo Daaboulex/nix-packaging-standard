@@ -10,25 +10,11 @@ set -uo pipefail
 STD="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UPDATE="$STD/update.sh"
 FIXTURES="$STD/tests/fixtures"
-# /tmp is often mounted noexec (e.g. NixOS); the PATH stubs must be executable,
-# so probe candidate bases and create WORK in the first exec-capable one.
-mkexecdir() {
-  local base d
-  for base in "${TMPDIR:-/tmp}" "$HOME/.cache" "$HOME"; do
-    [ -d "$base" ] || continue
-    d="$(mktemp -d "$base/nps-test.XXXXXX" 2>/dev/null)" || continue
-    if printf '#!/bin/sh\n' >"$d/.probe" && chmod +x "$d/.probe" && "$d/.probe" 2>/dev/null; then
-      rm -f "$d/.probe"
-      printf '%s' "$d"
-      return 0
-    fi
-    rm -rf "$d"
-  done
-  echo "run.sh: no exec-capable temp dir found" >&2
-  return 1
-}
-WORK="$(mkexecdir)" || exit 1
+# why: the PATH stubs must be executable, and the temp directory may be mounted noexec where the repo's .devshell/ is not
+mkdir -p "$STD/.devshell/work" || exit 1
+WORK="$(mktemp -d "$STD/.devshell/work/tests.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+export GIT_CEILING_DIRECTORIES="$WORK"
 
 pass=0 fail=0
 ok() {
@@ -2500,6 +2486,7 @@ mkdir -p "$d/ifd-at-eval" "$d/ifd-free"
 sys=$(nix eval --impure --raw --expr 'builtins.currentSystem')
 sed "s/@system@/$sys/" "$FIXTURES/ifd-at-eval/flake.nix" >"$d/ifd-at-eval/flake.nix"
 sed "s/@system@/$sys/" "$FIXTURES/ifd-free/flake.nix" >"$d/ifd-free/flake.nix"
+for fixture in "$d/ifd-at-eval" "$d/ifd-free"; do git -C "$fixture" init -q && git -C "$fixture" add flake.nix; done
 nix build --no-link --option allow-import-from-derivation true "path:$d/ifd-at-eval#checks.$sys.reads-at-eval" >"$d/build.log" 2>&1
 check "the fixture builds, so the file it reads at evaluation is valid in the store" "0" "$?"
 (cd "$d/ifd-at-eval" && bash "$EVAL") >"$d/ifd.log" 2>&1
@@ -4949,6 +4936,17 @@ else
   committed="no commit was made"
 fi
 check "and the config it declares leaves the patch as it was" "context line " "$committed"
+
+echo "Test 89: the suite works in a folder under the repo's .devshell/work/, where its stubs can run, and git there never reaches the repo around it"
+check "the work folder is under the repo's .devshell/work/" "yes" "$(case $WORK in "$standard_root/.devshell/work/"?*) echo yes ;; *) echo no ;; esac)"
+mkdir -p "$WORK/t89/plain"
+printf '#!/usr/bin/env bash\necho ran\n' >"$WORK/t89/stub"
+chmod +x "$WORK/t89/stub"
+check "a stub written there runs" "ran" "$("$WORK/t89/stub" 2>&1)"
+check "git in a folder there that is no repository finds none above it" "128" "$(
+  git -C "$WORK/t89/plain" rev-parse --show-toplevel >/dev/null 2>&1
+  echo $?
+)"
 
 echo
 echo "------------------------------------------"
