@@ -21,19 +21,11 @@ pkgs.writeShellApplication {
         flake="$probe/Portable-Builder''${ref#../Portable-Builder}"
         ;;
     esac
-    system=$(nix eval --impure --raw --expr 'builtins.currentSystem')
-    if nix eval --raw "$flake#devShells.$system.default.drvPath" >/dev/null 2>&1; then
-      shell=("$flake")
-      entered="the dev shell"
-    else
-      shell=(--impure --expr "import ${./host-hooks.nix} { consumer = $probe/repo; system = builtins.currentSystem; }")
-      entered="the hook set built for $system, since the flake declares no dev shell for it"
-    fi
     (
       cd "$probe/repo" && env -i HOME="$probe/home" TMPDIR="$probe/tmp" XDG_RUNTIME_DIR="$probe/run" USER="''${USER:-user}" LOGNAME="''${USER:-user}" PATH="$PATH" TERM=dumb \
         NIX_SSL_CERT_FILE="''${NIX_SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}" \
         SSL_CERT_FILE="''${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}" \
-        nix develop "''${shell[@]}" -c true
+        nix develop "$flake" -c true
     )
     written=$(cd "$probe/home" && find . -mindepth 1 \
       -not -path './.cache/nix*' -not -path './.local/state/nix*' -not -path './.local/share/nix*' -not -path './.config/nix*' \
@@ -55,25 +47,25 @@ pkgs.writeShellApplication {
       done <<<"$status"
     )
     if [ -n "$written" ]; then
-      echo "std-home-proof: entered $entered in a fresh clone with an empty HOME, and it wrote there; pin each tool into .devshell:"
+      echo "std-home-proof: entered the dev shell in a fresh clone with an empty HOME, and it wrote there; pin each tool into .devshell:"
       echo "$written"
     fi
     if [ -n "$left" ]; then
-      echo "std-home-proof: entered $entered with an empty TMPDIR of its own, and it left this there beside Nix's own nix-develop-* and nix-shell.* folders; keep scratch files under the TMPDIR devStateHook sets:"
+      echo "std-home-proof: entered the dev shell with an empty TMPDIR of its own, and it left this there beside Nix's own nix-develop-* and nix-shell.* folders; keep scratch files under the TMPDIR devStateHook sets:"
       echo "$left"
     fi
     if [ -n "$ran" ]; then
-      echo "std-home-proof: entered $entered with a runtime dir of its own, and it left this there beside the temp folder devStateHook makes; keep scratch files in that folder, which TMPDIR and .devshell/tmp name:"
+      echo "std-home-proof: entered the dev shell with a runtime dir of its own, and it left this there beside the temp folder devStateHook makes; keep scratch files in that folder, which TMPDIR and .devshell/tmp name:"
       echo "$ran"
     fi
     if [ -n "$stray" ]; then
-      echo "std-home-proof: entered $entered in a fresh clone, and it left this untracked or ignored beside .devshell/ and .pre-commit-config.yaml; pin each tool into .devshell:"
+      echo "std-home-proof: entered the dev shell in a fresh clone, and it left this untracked or ignored beside .devshell/ and .pre-commit-config.yaml; pin each tool into .devshell:"
       echo "$stray"
     fi
     if [ -n "$written$left$ran$stray" ]; then
       exit 1
     fi
-    echo "std-home-proof: entered $entered in a fresh clone with an empty HOME and an empty TMPDIR of its own, and it wrote nothing in HOME and left nothing in TMPDIR beside Nix's own folders"
+    echo "std-home-proof: entered the dev shell in a fresh clone with an empty HOME and an empty TMPDIR of its own, and it wrote nothing in HOME and left nothing in TMPDIR beside Nix's own folders"
     echo "std-home-proof: it left nothing in its runtime dir beside the temp folder devStateHook makes, and nothing untracked or ignored in the clone beside .devshell/ and .pre-commit-config.yaml"
   '';
 }
