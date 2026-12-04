@@ -302,7 +302,9 @@ in
     in
     {
       checks = lib.optionalAttrs (system == lintSystem) (
-        lib.mapAttrs' (name: on: lib.nameValuePair "std-detect-${name}" (check name on)) cfg
+        import ./standard-checks.nix lib (
+          lib.mapAttrs' (name: on: lib.nameValuePair "std-detect-${name}" (check name on)) cfg
+        )
       );
     };
 }
