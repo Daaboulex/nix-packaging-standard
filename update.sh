@@ -90,8 +90,14 @@ rehearse_sources() {
   check_suite
 }
 
+sri_hashes_of_stdin() {
+  local rc=0
+  grep -oP '(?<![[:alnum:]_-])(md5|sha1|sha256|sha512)-[A-Za-z0-9+/]+=*' | sort -u || rc=$?
+  [ "$rc" -le 1 ] || return "$rc"
+}
+
 rehearsal_matches_commit() {
-  local rewritten
+  local rewritten file committed now hash_moved=no
   if ! rewritten=$(git diff --name-only HEAD); then
     err "rehearsal: git could not compare the tree with HEAD"
     return 1
@@ -101,9 +107,26 @@ rehearsal_matches_commit() {
     return 0
   fi
   git diff HEAD >&2
-  err "rehearsal: the update to the pinned $1 rewrote ${rewritten//$'\n'/ }, so what is committed is not what the sources yield now"
-  output "error_type" "upstream-rerelease-hash-mismatch"
-  return 1
+  while IFS= read -r file; do
+    if ! committed=$(git show "HEAD:$file" | sri_hashes_of_stdin); then
+      err "rehearsal: the hashes $file holds in HEAD could not be read"
+      return 1
+    fi
+    now=""
+    if [ -e "$file" ] && ! now=$(sri_hashes_of_stdin <"$file"); then
+      err "rehearsal: the hashes the rewritten $file holds could not be read"
+      return 1
+    fi
+    [ "$committed" = "$now" ] || hash_moved=yes
+  done <<<"$rewritten"
+  if [ "$hash_moved" = yes ]; then
+    err "rehearsal: the update to the pinned $1 rewrote ${rewritten//$'\n'/ }, so what is committed is not what the sources yield now"
+    output "error_type" "upstream-rerelease-hash-mismatch"
+    return 1
+  fi
+  echo "::notice::rehearsal: the updater this lock pins writes ${rewritten//$'\n'/ } differently with the same sources" >&2
+  log "Rehearsal: the update to the pinned $1 rewrote ${rewritten//$'\n'/ } with every hash as committed, so the updater writes them differently and nothing upstream moved; the rewrite stays in the tree for the lock update to carry"
+  return 0
 }
 
 # re_esc <str> — backslash-escape every regex metacharacter so a dynamic

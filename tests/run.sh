@@ -4491,6 +4491,56 @@ check "a last step fails the job when a message was refused" "1" \
 check "and that step comes after the build" "yes" \
   "$(awk '/^      - name: Build the checks this push changed/ { b = NR } /^      - name: Fail the job when a commit message was refused/ { f = NR } END { print (b && f && f > b ? "yes" : "no") }' "$ci")"
 
+echo "Test 82: a rehearsal whose rewrite keeps every pinned hash keeps the rewrite as the updater's own, and one that moves a hash fails as a re-release"
+d="$WORK/t82"
+mkdir -p "$d"
+a="https://example.invalid/GE-Proton11-3/GE-Proton11-3-aarch64.tar.gz"
+x="https://example.invalid/GE-Proton11-3/GE-Proton11-3.tar.gz"
+cat >"$d/releases.json" <<JSON
+[ { "tag_name": "GE-Proton11-4", "draft": false, "prerelease": false,
+    "assets": [ { "name": "GE-Proton11-4.tar.gz", "browser_download_url": "https://example.invalid/GE-Proton11-4/GE-Proton11-4.tar.gz" } ] },
+  { "tag_name": "GE-Proton11-3", "draft": false, "prerelease": false,
+    "assets": [
+      { "name": "GE-Proton11-3-aarch64.tar.gz", "browser_download_url": "$a" },
+      { "name": "GE-Proton11-3.tar.gz", "browser_download_url": "$x" } ] } ]
+JSON
+prefetched() { printf 'sha256-%s=' "$(printf '%s' "$1" | sha256sum | cut -c1-43)"; }
+bare_variants() { # bare_variants <dir> <aarch64 hash>  -> a committed tree pinning GE-Proton11-3, each variant a bare hash as an older updater wrote it
+  mkdir -p "$1/.github"
+  cp "$WORK/t14/.github/update.json" "$1/.github/update.json"
+  printf '{\n  version = "GE-Proton11-3";\n  # std:variants-begin\n  variants = {\n    aarch64 = "%s";\n    x86_64 = "%s";\n  };\n  # std:variants-end\n}\n' \
+    "$2" "$(prefetched "$x")" >"$1/sources.nix"
+  : >"$1/package.nix"
+  committed "$1"
+  : >"$1/.nixflag"
+}
+bare_variants "$d/same" "$(prefetched "$a")"
+STUB_CURL_FILE="$d/releases.json" run_update "$d/same" --rehearse
+check "a rewrite in another shape with every hash as committed passes the rehearsal, with no error class" "0 " "$RC $(get "$d/same" error_type)"
+check "the rewrite stays in the tree" "sources.nix 1" "$(git -C "$d/same" diff --name-only HEAD) $(grep -cF "url = \"$x\";" "$d/same/sources.nix")"
+check "and a notice names the file the updater this lock pins writes differently with the same sources" "1" \
+  "$(grep -c '^::notice::rehearsal: the updater this lock pins writes sources\.nix differently with the same sources' "$d/same/log")"
+bare_variants "$d/moved" "sha256-MOVEDMOVEDMOVEDMOVEDMOVEDMOVEDMOVEDMOVEDMOA="
+STUB_CURL_FILE="$d/releases.json" run_update "$d/moved" --rehearse
+: >"$d/out.env"
+GITHUB_OUTPUT="$d/out.env" bash "$CLASSIFY" "$d/moved/log" updater-error >/dev/null 2>&1
+check "the same rewrite with one hash moved fails as a source whose content moved under its pin, with no notice" \
+  "1 upstream-rerelease-hash-mismatch upstream-rerelease-hash-mismatch 0" \
+  "$RC $(get "$d/moved" error_type) $(get "$d" class) $(grep -c '^::notice::' "$d/moved/log")"
+mkdir -p "$d/requirements/.github"
+cp "$WORK/t9/.github/update.json" "$d/requirements/.github/update.json"
+printf '{ "version": "2026.1", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/requirements/version.json"
+printf '      ps: with ps; [\n        loguru\n        # std:requirements-auto-add\n      ]\n' >"$d/requirements/env.nix"
+committed "$d/requirements"
+: >"$d/requirements/.nixflag"
+STUB_CURL_FILE="$FIXTURES/mullvad-releases.json" STUB_CURL_RAW_FILE="$WORK/t9-reqs.txt" run_update "$d/requirements" --rehearse
+check "a rewrite that only adds dependency names to a file holding no hash passes and stays in the tree, named in a notice" "0  env.nix 1 1" \
+  "$RC $(get "$d/requirements" error_type) $(git -C "$d/requirements" diff --name-only HEAD) $(grep -cxE ' *dasbus' "$d/requirements/env.nix") $(grep -c '^::notice::rehearsal: the updater this lock pins writes env\.nix differently with the same sources' "$d/requirements/log")"
+git -C "$d/same" -c user.name=t -c user.email=t@localhost commit -qam regenerated
+STUB_CURL_FILE="$d/releases.json" run_update "$d/same" --rehearse
+check "once that rewrite is committed the rehearsal reproduces it exactly: a clean tree and no notice" "0  0" \
+  "$RC $(git -C "$d/same" status --porcelain --untracked-files=no) $(grep -c '^::notice::' "$d/same/log")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

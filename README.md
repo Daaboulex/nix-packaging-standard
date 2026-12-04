@@ -1225,7 +1225,8 @@ package, `updater-error`, `runner-error` when a setup step failed, `runner-lost`
 when a failed job sent no log), and a log pattern only refines it
 (`transient-infra`, `source-not-found`, `out-of-memory` when the kernel ended a
 build that passed the memory the run may use, `compile-error`, `sandbox-download`,
-`setup-hook-error`, `upstream-rerelease-hash-mismatch`, in an update
+`setup-hook-error`, `upstream-rerelease-hash-mismatch` when a pinned
+source's hash changed under its version, in an update
 `updater-missed-hash`, `nixpkgs-package-drop`, `missing-python-dep`,
 `requirements-coverage`, `python-metadata-version-mismatch`,
 `substitution-pattern-drift`, `import-from-derivation`); `unclassified` is left
@@ -1613,7 +1614,7 @@ plus a `CHANGELOG.md`).
   written. `std-update-json` runs it on the repo's own tree, so a config the
   updater would refuse on its next release fails at commit time.
 - `--rehearse` runs the update to the version already pinned, as for a new
-  release, and then requires the tree to equal git's `HEAD`; it refuses a tree
+  release, and then compares the tree with git's `HEAD`; it refuses a tree
   with uncommitted changes. The nix-update path sets the version literal to a
   placeholder and hands nix-update the pinned version, so its version change,
   its evaluation of the rewritten tree and every hash it recomputes run (with
@@ -1622,11 +1623,17 @@ plus a `CHANGELOG.md`).
   keeps the pinned version and rev, rebuilds every declared hash under the
   dummy and regenerates the variant block from the pinned release. Then the
   check suite, the build and the artifact verification run as usual. A
-  rewrite that differs from `HEAD` is shown as a diff and exits 1 with
-  `upstream-rerelease-hash-mismatch`, except a declared hash that `.#default`
-  built without ever fetching: it keeps the dummy, and the rehearsal names that
-  field and its file as `hash-extraction`. `none`, `custom` and `trackOnly`
-  have no updater path to run, so for them, and for a repo with no
+  rewrite that differs from `HEAD` is shown as a diff, and its hashes say
+  what it is. Each rewritten file's set of SRI hashes, the form the updater
+  writes, is compared with the set the file holds in `HEAD`. When a hash
+  appears or is gone, upstream re-released under the pinned version: exit 1
+  with `upstream-rerelease-hash-mismatch`. When every set is unchanged, the
+  updater writes the same sources differently, such as variants as
+  `{ url, hash }` or requirements it now adds: exit 0, the rewrite stays in
+  the tree and a `::notice::` names its files. A declared hash that
+  `.#default` built without ever fetching keeps the dummy, and the rehearsal
+  names that field and its file as `hash-extraction`. `none`, `custom` and
+  `trackOnly` have no updater path to run, so for them, and for a repo with no
   `update.json`, the Maintenance job fetches their pinned sources instead.
 
 ## Update and Maintenance behaviour
