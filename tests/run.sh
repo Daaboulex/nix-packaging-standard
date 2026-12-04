@@ -5073,6 +5073,22 @@ rm "$d/home"
 hooked fails
 check "a hook that fails fails the proof, with the hook's own output" "1 1" "$? $(grep -c 'hook: the fixture hook refused' "$d/fails.log")"
 
+echo "Test 92: ruff run as its hook runs it, outside the dev shell, keeps its cache in .devshell/ruff of the repo it runs in, and the shell's RUFF_CACHE_DIR still names it inside"
+d="$WORK/t92"
+mkdir -p "$d/repo/src" "$d/shell"
+ruff_bin="$(nix build --no-link --print-out-paths --inputs-from "$standard_root" nixpkgs#ruff 2>"$d/build.log")/bin/ruff"
+check "ruff builds" "yes" "$([ -x "$ruff_bin" ] && echo yes || echo no)"
+printf 'import os\n\nprint(os.sep)\n' >"$d/repo/src/a.py"
+git -C "$d/repo" init -q
+(cd "$d/repo" && env -u RUFF_CACHE_DIR "$ruff_bin" check --config "$standard_root/ruff.toml" src/a.py) >"$d/outside.log" 2>&1
+check "outside the shell the hook's ruff passes a clean file" "0" "$?"
+check "and keeps its cache in .devshell/ruff" "yes" "$([ -f "$d/repo/.devshell/ruff/CACHEDIR.TAG" ] && echo yes || echo no)"
+check "and writes none at the top of the repo" "no" "$([ -e "$d/repo/.ruff_cache" ] && echo yes || echo no)"
+rm -rf "$d/repo/.devshell" "$d/repo/.ruff_cache"
+(cd "$d/repo" && RUFF_CACHE_DIR="$d/shell/ruff" "$ruff_bin" check --config "$standard_root/ruff.toml" src/a.py) >"$d/inside.log" 2>&1
+check "inside the shell its RUFF_CACHE_DIR names the cache, and nothing lands in the repo" "0 yes no no" \
+  "$? $([ -f "$d/shell/ruff/CACHEDIR.TAG" ] && echo yes || echo no) $([ -e "$d/repo/.devshell" ] && echo yes || echo no) $([ -e "$d/repo/.ruff_cache" ] && echo yes || echo no)"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

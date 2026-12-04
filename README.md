@@ -887,6 +887,22 @@ test run leaves at the top of a real clone is named by `fleet-audit`, which
 fails on every entry there beside `.devshell/` and the names the canonical
 `.gitignore` enforces.
 
+A pin in a tool's own config file holds outside the dev shell too, where an
+editor, an assistant or a hook run by hand starts the tool without the shell's
+variables. The `ruff.toml` the ruff hooks pass with `--config` sets
+`cache-dir = ".devshell/ruff"`: ruff resolves a relative path in a file given
+with `--config` against the directory it runs in, the top of the repo for a
+hook, and inside the shell `RUFF_CACHE_DIR` still wins, since ruff reads it as
+its `--cache-dir` flag. No other pin can live in a config file the standard
+ships. rumdl resolves its cache against the directory of its config file,
+which for the hook is in the store, so the hook writes no cache outside the
+shell, and a bare run would need a `.rumdl.toml` in every repo, which the
+rumdl hook's comment rules out. The standard ships no pytest or coverage
+config, and a repo that configures ruff, pytest or coverage in its own
+`pyproject.toml` sets the pin there or not; coverage resolves `data_file`
+against the working directory, not the file. What such a run leaves at the top
+of a clone is named by `fleet-audit`.
+
 The temp folder is the one place the hook keeps outside the tree: a unix socket
 path holds at most 108 bytes, and a test that binds one under pytest's
 `tmp_path` overruns that from a TMPDIR inside a clone. So `TMPDIR`, `TMP`,
