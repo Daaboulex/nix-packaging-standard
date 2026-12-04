@@ -49,6 +49,15 @@ BIN="$WORK/bin"
 mkdir -p "$BIN"
 cat >"$BIN/curl" <<'SH'
 #!/usr/bin/env bash
+[ -n "${STUB_CURL_ARGS:-}" ] && printf '%s\n' "$*" >>"$STUB_CURL_ARGS"
+if [ -n "${STUB_CURL_STATUS:-}" ]; then
+  for a in "$@"; do
+    case "$a" in
+    -[a-zA-Z]*S*) echo "curl: (22) The requested URL returned error: $STUB_CURL_STATUS" >&2 ;;
+    esac
+  done
+  exit 22
+fi
 for a in "$@"; do
   case "$a" in
   *raw.githubusercontent*)
@@ -153,6 +162,7 @@ run_update() { # run_update <repodir> [<update.sh argument>]  -> sets RC; output
       STUB_PREFETCH_FAIL="${STUB_PREFETCH_FAIL:-}" \
       STUB_GIT_TAGS="${STUB_GIT_TAGS:-}" \
       STUB_GIT_FAIL_ONCE="${STUB_GIT_FAIL_ONCE:-}" \
+      STUB_CURL_ARGS="${STUB_CURL_ARGS:-}" STUB_CURL_STATUS="${STUB_CURL_STATUS:-}" \
       bash "$UPDATE" "${@:2}" >"$dir/log" 2>&1
   )
   RC=$?
@@ -4719,6 +4729,47 @@ if command -v nix >/dev/null 2>&1; then
   check "and moves the stale pin of its own workflow" "1" "$(grep -c 'determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3' "$d/repo/.github/workflows/own.yml")"
   check "and says so" "1" "$(grep -c '^follow-the-standard: moved' "$d/out")"
 fi
+
+echo "Test 101: the updater asks GitHub's API with the run's token and shows why a fetch failed"
+for upstream in '"type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]"' \
+  '"type": "github-tag", "owner": "o", "repo": "r"' \
+  '"type": "github-commit", "owner": "o", "repo": "r", "branch": "main"'; do
+  kind=$(sed -E 's/.*"type": "([^"]+)".*/\1/' <<<"$upstream")
+  d="$WORK/t101-$kind"
+  mkdir -p "$d/.github"
+  printf '{ "package": "x", "upstream": { %s }, "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }\n' "$upstream" >"$d/.github/update.json"
+  printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
+  : >"$d/args"
+  GH_TOKEN=stub-run-token STUB_CURL_ARGS="$d/args" STUB_CURL_STATUS=403 run_update "$d"
+  check "$kind: a refused fetch fails the updater as a fetch failure" "2" "$RC"
+  check "$kind: the API was asked" "yes" "$(if grep -q 'api.github.com' "$d/args"; then echo yes; else echo no; fi)"
+  check "$kind: every request to the API carries the run's token" "0" "$(grep 'api.github.com' "$d/args" | grep -vc 'Authorization: Bearer stub-run-token')"
+  check "$kind: the log says what the API answered" "yes" "$(if grep -q 'returned error: 403' "$d/log"; then echo yes; else echo no; fi)"
+  check "$kind: the token never reaches the log" "0" "$(grep -c 'stub-run-token' "$d/log")"
+done
+d="$WORK/t101-anonymous"
+mkdir -p "$d/.github"
+printf '{ "package": "x", "upstream": { "type": "github-tag", "owner": "o", "repo": "r" }, "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }\n' >"$d/.github/update.json"
+printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
+: >"$d/args"
+(
+  unset GH_TOKEN GITHUB_TOKEN
+  STUB_CURL_ARGS="$d/args" STUB_CURL_STATUS=403 run_update "$d"
+)
+check "without a token the updater asks the API anonymously" "yes 0" \
+  "$(if grep -q 'api.github.com' "$d/args"; then echo yes; else echo no; fi) $(grep -c 'Authorization' "$d/args")"
+updater_steps_without_token() {
+  awk '
+    /^      - name: / { if (runs && !token) print FILENAME ": " name; name = $0; runs = 0; token = 0 }
+    /bash "\$updater"/ { runs = 1 }
+    /GH_TOKEN: \$\{\{ github\.token \}\}/ { token = 1 }
+    END { if (runs && !token) print FILENAME ": " name }
+  ' "$1"
+}
+check "every workflow step that runs the updater hands it the run's token" "" \
+  "$(for w in "$standard_root"/.github/workflows/package-*.yml; do updater_steps_without_token "$w"; done)"
+check "the step check finds a step that runs the updater without the token" "1" \
+  "$(printf "      - name: run\n        run: bash \"\$updater\"\n      - name: next\n" >"$d/workflow.yml" && updater_steps_without_token "$d/workflow.yml" | grep -c 'name: run')"
 
 echo
 echo "------------------------------------------"
