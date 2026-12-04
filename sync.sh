@@ -117,9 +117,11 @@ for repo in "${targets[@]}"; do
   done
 
   gi="$dir/.gitignore"
-  [ -f "$gi" ] || : >"$gi"
+  [ -f "$gi" ] || [ "$CHECK" -eq 1 ] || : >"$gi"
+  ignored="$gi"
+  [ -f "$gi" ] || ignored=/dev/null
   for line in "${RETIRED_IGNORES[@]}"; do
-    grep -qxF "$line" "$gi" || continue
+    grep -qxF "$line" "$ignored" || continue
     drift=1
     if [ "$CHECK" -eq 1 ]; then
       echo "DRIFT  $repo/.gitignore still ignores: $line"
@@ -131,7 +133,7 @@ for repo in "${targets[@]}"; do
   done
   while IFS= read -r line; do
     case "$line" in "" | "#"*) continue ;; esac
-    grep -qxF "$line" "$gi" && continue
+    grep -qxF "$line" "$ignored" && continue
     drift=1
     if [ "$CHECK" -eq 1 ]; then
       echo "DRIFT  $repo/.gitignore misses baseline: $line"

@@ -1788,9 +1788,12 @@ done
 printf '{"upstream":{"type":"github-release"}}\n' >"$d/plain/.github/update.json"
 printf '{"upstream":{"type":"custom"}}\n' >"$d/custom/.github/update.json"
 printf '{"upstream":{"type":"none"}}\n' >"$d/firstparty/.github/update.json"
-PKG_REPOS_DIR="$d" bash "$SYNC" --check plain >/dev/null
+before=$(cd "$d/plain" && find . | sort)
+PKG_REPOS_DIR="$d" bash "$SYNC" --check plain >"$d/check.log"
 check "a repo carrying stale and retired files is reported as drift" "1" "$?"
 check "--check changes nothing" "stale" "$(cat "$d/plain/.github/workflows/ci.yml")"
+check "--check writes no file, also no .gitignore into a repo that has none" "$before" "$(cd "$d/plain" && find . | sort)"
+check "--check names a missing .gitignore's baseline as drift" "yes" "$(if grep -q 'gitignore misses baseline' "$d/check.log"; then echo yes; else echo no; fi)"
 PKG_REPOS_DIR="$d" bash "$SYNC" plain custom firstparty >"$d/log"
 check "sync exits clean" "0" "$?"
 if cmp -s "$STD/callers/ci.yml" "$d/plain/.github/workflows/ci.yml"; then same=yes; else same=no; fi
