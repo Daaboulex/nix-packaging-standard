@@ -4791,6 +4791,81 @@ chmod +x "$d/bin/nix"
 )
 read -r pass fail <"$d/counts.result"
 
+echo "Test 87: a dev shell entered in a git worktree installs that worktree's hooks in its own hooks folder, prints no error, and leaves the main checkout's hooks alone"
+d="$WORK/t87"
+mkdir -p "$d/main" "$d/run" "$d/tmp"
+hooked_consumer() { # hooked_consumer <dir> <trim-trailing-whitespace excludes, as Nix strings>
+  cat >"$1/flake.nix" <<NIX
+{
+  inputs = {
+    std.url = "git+file://$standard_root?shallow=1";
+    nixpkgs.follows = "std/nixpkgs";
+    flake-parts.follows = "std/flake-parts";
+    git-hooks.follows = "std/git-hooks";
+  };
+  outputs =
+    inputs:
+    inputs.flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = [ "$sys" ];
+      imports = [ inputs.std.flakeModules.base ];
+      perSystem = _: {
+        pre-commit.settings.hooks.trim-trailing-whitespace.excludes = [ $2 ];
+      };
+    };
+}
+NIX
+}
+enter() { # enter <checkout> <log>
+  (cd "$1" && TMPDIR="$d/tmp" XDG_RUNTIME_DIR="$d/run" nix develop -c true) >"$2" 2>&1
+}
+hooked_consumer "$d/main" '"^LICENSE$"'
+printf '.devshell/\n.pre-commit-config.yaml\n' >"$d/main/.gitignore"
+(cd "$d/main" && git init -q -b main && git config user.name t && git config user.email t@localhost &&
+  git add -A && git commit -q -m fixture) >"$d/setup.log" 2>&1
+check "the fixture consumer is committed" "0" "$?"
+enter "$d/main" "$d/main.log"
+check "the main checkout's dev shell enters" "0" "$?"
+main_hooks() { (cd "$d/main/.git/hooks" && sha256sum pre-commit commit-msg pre-push && stat -c '%n %y' pre-commit commit-msg pre-push); }
+before=$(main_hooks)
+git -C "$d/main" worktree add -q -b side "$d/side" >>"$d/setup.log" 2>&1
+enter "$d/side" "$d/side.log"
+check "the worktree's dev shell enters" "0" "$?"
+check "and prints no error" "0" "$(grep -ci 'error' "$d/side.log")"
+own="$(git -C "$d/side" rev-parse --absolute-git-dir)/hooks"
+check "the worktree runs the hooks in its own folder" "$own" "$(git -C "$d/side" rev-parse --path-format=absolute --git-path hooks)"
+check "where its dev shell installed them, for its own config" "1 1 1" \
+  "$(for hook in pre-commit commit-msg pre-push; do grep -cE -- '--config="?\.pre-commit-config\.yaml' "$own/$hook"; done | paste -sd ' ')"
+check "the main checkout's hooks are as they were" "$before" "$(main_hooks)"
+check "and the main checkout still runs its own" "$d/main/.git/hooks" "$(git -C "$d/main" rev-parse --path-format=absolute --git-path hooks)"
+
+echo "Test 88: a hook run from a checkout whose installed hook config is not the one its tree declares refuses before any other hook runs, names the refresh, and rewrites nothing"
+d="$WORK/t88"
+mkdir -p "$d/main" "$d/run" "$d/tmp"
+hooked_consumer "$d/main" '"^LICENSE$"'
+printf '.devshell/\n.pre-commit-config.yaml\n' >"$d/main/.gitignore"
+(cd "$d/main" && git init -q -b main && git config user.name t && git config user.email t@localhost &&
+  git add -A && git commit -q -m fixture) >"$d/setup.log" 2>&1
+check "the fixture consumer is committed" "0" "$?"
+enter "$d/main" "$d/main.log"
+check "its dev shell installs the hooks of the config it declares" "0" "$?"
+git clone -q "$d/main" "$d/other" >>"$d/setup.log" 2>&1
+hooked_consumer "$d/other" '"^LICENSE$" "\\.patch$"'
+(cd "$d/other" && git -c user.name=t -c user.email=t@localhost commit -qam 'exclude patches' &&
+  git -C "$d/main" pull -q --ff-only "$d/other" main) >>"$d/setup.log" 2>&1
+check "another clone moves the declared config on, and the checkout takes it without entering its dev shell" "1" "$(grep -c 'patch' "$d/main/flake.nix")"
+printf 'context line \n' >"$d/main/x.patch"
+printf 'feat(fixture): add a patch\n\nA patch keeps its context lines as they are.\n\nTest: none, a fixture\n' >"$d/message"
+commit() { (cd "$d/main" && git add x.patch && PREK_HOME="$d/prek" PRE_COMMIT_HOME="$d/pre-commit" git commit -q -F "$d/message") >"$1" 2>&1; }
+commit "$d/stale.log"
+check "a commit from the stale checkout is refused" "1" "$?"
+check "on one line that names the refresh" "1" "$(grep -c 'std-hooks-current: .*nix develop -c true' "$d/stale.log")"
+check "before any other hook runs" "0" "$(grep -c 'trim-trailing-whitespace' "$d/stale.log")"
+check "and the patch keeps its trailing space" "context line " "$(cat "$d/main/x.patch")"
+enter "$d/main" "$d/refresh.log"
+commit "$d/fresh.log"
+check "once the dev shell refreshed the hooks, the same commit passes" "0" "$?"
+check "and the config it declares leaves the patch as it was" "context line " "$(git -C "$d/main" show HEAD:x.patch)"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

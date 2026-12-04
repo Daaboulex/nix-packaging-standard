@@ -148,7 +148,16 @@ in
       );
     in
     {
-      pre-commit.settings.hooks = import ./hooks.nix { inherit pkgs lib ruffConfigArg; };
+      pre-commit.settings.hooks = lib.mkMerge [
+        (import ./hooks.nix { inherit pkgs lib ruffConfigArg; })
+        {
+          std-hooks-current.before = lib.attrNames (
+            lib.filterAttrs (
+              name: hook: hook.enable && name != "std-hooks-current"
+            ) config.pre-commit.settings.hooks
+          );
+        }
+      ];
       pre-commit.check.enable = system == lintSystem;
 
       apps = lib.optionalAttrs (system == lintSystem) {

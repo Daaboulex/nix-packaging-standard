@@ -69,23 +69,33 @@
             paths = [ "." ];
           };
 
-          pre-commit.settings.hooks =
-            (import ./flake-modules/hooks.nix {
-              inherit pkgs lib;
-              ruffConfigArg = " --config ${./ruff.toml}";
-            })
-            // {
-              check-readme-sections.enable = false;
-              shellcheck = {
-                enable = true;
-                files = "\\.sh$";
-              };
-              actionlint = {
-                enable = true;
-                files = "^(\\.github/workflows|callers)/";
-                entry = lib.mkForce "${pkgs.actionlint}/bin/actionlint -ignore ${lib.escapeShellArg actionlintIgnore}";
-              };
-            };
+          pre-commit.settings.hooks = lib.mkMerge [
+            (
+              (import ./flake-modules/hooks.nix {
+                inherit pkgs lib;
+                ruffConfigArg = " --config ${./ruff.toml}";
+              })
+              // {
+                check-readme-sections.enable = false;
+                shellcheck = {
+                  enable = true;
+                  files = "\\.sh$";
+                };
+                actionlint = {
+                  enable = true;
+                  files = "^(\\.github/workflows|callers)/";
+                  entry = lib.mkForce "${pkgs.actionlint}/bin/actionlint -ignore ${lib.escapeShellArg actionlintIgnore}";
+                };
+              }
+            )
+            {
+              std-hooks-current.before = lib.attrNames (
+                lib.filterAttrs (
+                  name: hook: hook.enable && name != "std-hooks-current"
+                ) config.pre-commit.settings.hooks
+              );
+            }
+          ];
 
           checks.std-actionlint-ignore-still-needed =
             pkgs.runCommand "std-actionlint-ignore-still-needed"
