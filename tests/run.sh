@@ -4541,6 +4541,120 @@ STUB_CURL_FILE="$d/releases.json" run_update "$d/same" --rehearse
 check "once that rewrite is committed the rehearsal reproduces it exactly: a clean tree and no notice" "0  0" \
   "$RC $(git -C "$d/same" status --porcelain --untracked-files=no) $(grep -c '^::notice::' "$d/same/log")"
 
+echo "Test 83: Maintenance records what the rehearsal regenerated, builds it on top of the candidate, and pushes both in one commit that names it"
+d="$WORK/t83"
+mkdir -p "$d/candidate" "$d/base"
+maintenance_step() { # maintenance_step <step name>  -> the step's script, reading $d/candidate where the job reads /tmp/candidate
+  awk -v want="      - name: $1" '
+    $0 == want { inside = 1; next }
+    inside && /^      - / { exit }
+    inside && /^        run: \|$/ { body = 1; next }
+    inside && !body && sub(/^        run: /, "") { print; exit }
+    body { sub(/^          /, ""); print }
+  ' "$mwf" | sed "s|/tmp/candidate|$d/candidate|g"
+}
+git init -q --bare -b main "$d/origin.git"
+printf '{ "std": "old" }\n' >"$d/base/flake.lock"
+printf '{\n  x86_64 = "sha256-SAME";\n}\n' >"$d/base/sources.nix"
+committed "$d/base"
+git -C "$d/base" push -q "$d/origin.git" HEAD:refs/heads/main
+printf '{ "std": "new" }\n' >"$d/base/flake.lock"
+git -C "$d/base" add flake.lock
+git -C "$d/base" diff --cached --binary >"$d/candidate/candidate.patch"
+maintenance_step "Commit the candidate locally, so the rehearsal compares with it and a retry restores it" >"$d/commit.sh"
+maintenance_step "Record what the rehearsal regenerated, so it rides with the lock once it is built" >"$d/record.sh"
+recorded() { # recorded <clone>  -> the record step's exit code and outputs there
+  : >"$d/out"
+  (cd "$1" && GITHUB_OUTPUT="$d/out" bash -e "$d/record.sh" >"$d/record.log" 2>&1)
+  echo "$? $(cat "$d/out")"
+}
+for clone in plain regenerated; do
+  git clone -q "$d/origin.git" "$d/$clone"
+  (cd "$d/$clone" && bash -e "$d/commit.sh")
+done
+printf '{\n  x86_64 = {\n    url = "https://example.invalid/x.tar.gz";\n    hash = "sha256-SAME";\n  };\n}\n' >"$d/regenerated/sources.nix"
+check "a rehearsal that reproduced the candidate records nothing" "0  no" \
+  "$(recorded "$d/plain") $([ -e "$d/candidate/regeneration.patch" ] && echo yes || echo no)"
+check "one that rewrote a file hands its name on" "0 files=sources.nix" "$(recorded "$d/regenerated")"
+check "and records the rewrite as a patch against the candidate" "0" \
+  "$(
+    git -C "$d/regenerated" apply --check -R "$d/candidate/regeneration.patch" >/dev/null 2>&1
+    echo $?
+  )"
+rehearsal_job=$(sed -n '/^  rehearse:$/,/^  [a-z-]*:$/p' "$mwf")
+check "the rehearse job records only where the updater itself ran, uploads the patch and hands its files on" "1 1 1" \
+  "$(grep -cxF "        if: steps.rehearsal.outputs.ran != 'source-fetch'" <<<"$rehearsal_job") $(grep -cxF '          name: regeneration' <<<"$rehearsal_job") $(grep -cxF "      regenerated: \${{ steps.regeneration.outputs.files }}" <<<"$rehearsal_job")"
+git clone -q "$d/origin.git" "$d/verify"
+maintenance_step "Apply the candidate" >"$d/apply-candidate.sh"
+maintenance_step "Apply the regeneration the rehearsal recorded" >"$d/apply-regeneration.sh"
+: >"$d/out"
+(cd "$d/verify" && bash -e "$d/apply-candidate.sh" && REGENERATED=sources.nix GITHUB_OUTPUT="$d/out" bash -e "$d/apply-regeneration.sh" >"$d/apply.log" 2>&1)
+check "verify applies the candidate and then the regeneration, and hands on what it applied" "0 flake.lock sources.nix files=sources.nix" \
+  "$? $(git -C "$d/verify" diff --cached --name-only | paste -sd' ') $(cat "$d/out")"
+check "verify waits for the rehearsal, and builds only after it applied the candidate and then the regeneration" "yes" \
+  "$(sed -n '/^  verify:$/,/^  [a-z-]*:$/p' "$mwf" | awk '
+    $0 == "    needs: [gate, prepare, rehearse]" { n = NR }
+    $0 == "      - name: Apply the candidate" { c = NR }
+    $0 == "      - name: Apply the regeneration the rehearsal recorded" { r = NR }
+    /^      - name: Build every check/ { b = NR }
+    END { print (n && c && r && b && c < r && r < b ? "yes" : "no") }')"
+maintenance_step "Push the verified lock" >"$d/push.sh"
+published() { # published <branch> <files the verify jobs applied>  -> the step's exit code and the files its commit changed
+  rm -rf "$d/publish"
+  git clone -q "$d/origin.git" "$d/publish"
+  (cd "$d/publish" && HEALED='' BRANCH=$1 REGENERATED=$2 bash -e "$d/push.sh" >"$d/push.log" 2>&1)
+  echo "$? $(git -C "$d/origin.git" show --name-only --format= "$1" | paste -sd' ')"
+}
+check "publish pushes the lock and the regeneration in one commit" "0 flake.lock sources.nix" "$(published regenerated sources.nix)"
+git -C "$d/origin.git" log -1 --format=%B regenerated >"$d/message"
+check "whose body names the regenerated files, and which passes the commit-message check" "1 0" \
+  "$(tr '\n' ' ' <"$d/message" | tr -s ' ' | grep -c 'regenerated and built with it: sources\.nix\. ') $(
+    cd "$d/publish" && bash "$standard_root/scripts/check-commit-message.sh" "$d/message" >/dev/null 2>&1
+    echo $?
+  )"
+check "a run that regenerated nothing pushes the lock alone" "0 flake.lock" "$(published plain '')"
+check "under the message it always carried" \
+  "$(printf 'chore(flake): update flake.lock\n\nThe scheduled refresh moved the inputs to their latest revisions.\n\nTest: the flake checks, built by the run that made this commit')" \
+  "$(git -C "$d/origin.git" log -1 --format=%B plain)"
+
+echo "Test 84: a regeneration reaches publish only through a verify job that applied it before its build"
+d="$WORK/t84"
+mkdir -p "$d"
+unbuilt() { # unbuilt <workflow>  -> each way a regeneration could reach publish without a verify job building it, one per line
+  awk -v handed_line='      regenerated: ${{ steps.regeneration.outputs.files }}' \
+    -v gated_line="        if: needs.verify.outputs.regenerated != ''" \
+    -v verified="(needs.verify.result == 'success' || needs.verify.result == 'skipped')" '
+    /^  [a-z][a-z-]*:$/ { job = substr($1, 1, length($1) - 1) }
+    /^      - / { step = NR; gated = 0 }
+    job == "verify" && $0 == handed_line { handed = 1 }
+    job == "verify" && $0 == "        id: regeneration" { recorded = step }
+    job == "verify" && index($0, "git apply --index /tmp/candidate/regeneration.patch") { applied = step }
+    job == "verify" && index($0, "build-checks.sh") { built = step }
+    job == "publish" && index($0, verified) { waits = 1 }
+    job == "publish" && $0 == gated_line { gated = 1 }
+    job == "publish" && $0 == "          name: regeneration" && !gated { print "publish downloads the regeneration without verify handing it on" }
+    END {
+      if (!handed || !recorded || recorded != applied) print "what verify hands publish is not the regeneration it applied"
+      if (!applied || !built || applied > built) print "verify does not apply the regeneration before its build"
+      if (!waits) print "publish runs after a verify job that failed"
+    }
+  ' "$1"
+}
+check "the Maintenance workflow lets no regeneration reach publish unbuilt" "" "$(unbuilt "$mwf")"
+sed "s/^        if: needs\.verify\.outputs\.regenerated != ''\$/        if: needs.rehearse.outputs.regenerated != ''/" "$mwf" >"$d/rehearsed.yml"
+sed 's/^\(      regenerated: \)\${{ steps\.regeneration\.outputs\.files }}$/\1${{ needs.rehearse.outputs.regenerated }}/' "$mwf" >"$d/handed.yml"
+awk '
+  $0 == "      - name: Apply the regeneration the rehearsal recorded" { held = $0 "\n"; holding = 1; next }
+  holding && /^      - / { holding = 0 }
+  holding { held = held $0 "\n"; next }
+  { print }
+  index($0, "build-checks.sh") { printf "%s", held }
+' "$mwf" >"$d/late.yml"
+sed "s/(needs\.verify\.result == 'success' || needs\.verify\.result == 'skipped')/needs.verify.result != 'cancelled'/" "$mwf" >"$d/failed.yml"
+check "and it names each twin that would: a download on the rehearsal's word, an output verify did not apply, an apply after the build, a publish after a failed verify" \
+  "publish downloads the regeneration without verify handing it on|what verify hands publish is not the regeneration it applied|verify does not apply the regeneration before its build|publish runs after a verify job that failed" \
+  "$(unbuilt "$d/rehearsed.yml")|$(unbuilt "$d/handed.yml")|$(unbuilt "$d/late.yml")|$(unbuilt "$d/failed.yml")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

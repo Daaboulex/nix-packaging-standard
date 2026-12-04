@@ -1675,10 +1675,18 @@ plus a `CHANGELOG.md`).
   Maintenance verify of the weekly refresh saves it again under the refreshed
   lock, so CI on the pushed commit and the week's updates start from the store
   that verification built; no other run saves one (see CI model).
-- Beside the verify jobs, Maintenance rehearses the update: a fresh
+- Before the verify jobs, Maintenance rehearses the update: a fresh
   `ubuntu-latest` runner takes the refreshed lock, restores no Nix store and
-  runs `update.sh --rehearse` from the standard that lock pins, and the lock is
-  pushed only once it passed. An `update.sh` older than `--rehearse` ignores
+  runs `update.sh --rehearse` from the standard that lock pins; the verify
+  jobs wait for it, and the lock is pushed only once it passed. A rehearsal
+  whose rewrite changed a hash fails as a re-release. One whose rewrite kept
+  every hash passes, and that regeneration lands with the lock once it was
+  built: the rehearse job records it as a patch, every verify job applies it
+  on top of the candidate and builds both, and the one commit that pushes the
+  lock carries it and names its files. Publish takes the patch only from the
+  verify jobs that applied it, so a refresh that changes no input, which
+  builds nothing, pushes no regeneration either; it lands with the next lock
+  that moves. An `update.sh` older than `--rehearse` ignores
   the flag and would run a real update, so the job names it in a warning and
   fetches the pinned sources instead; the refresh moves the lock to the release
   head, so this stays only where `inputs.std` does not follow the release
