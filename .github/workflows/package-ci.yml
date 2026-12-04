@@ -115,6 +115,8 @@ jobs:
           df -h /
 
       - name: Check every commit message in the range
+        id: messages
+        continue-on-error: true
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -166,3 +168,9 @@ jobs:
             RETRY_BACKOFFS="60 300" bash "$STD/within-build-budget.sh" bash "$STD/retry-transient.sh" "$RUNNER_TEMP/build.log" 13200 -- \
               nix build --no-link --keep-going --print-build-logs "${changed[@]/#/.#checks.$SYS.}"
           fi
+
+      - name: Fail the job when a commit message was refused
+        if: steps.messages.outcome == 'failure'
+        run: |
+          echo "::error::a commit message in the range was refused; the step that checked them says which and why"
+          exit 1

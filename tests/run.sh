@@ -4481,6 +4481,16 @@ check "a range the server refuses after a resumed download is transient-infra" "
 check "and its evidence is the refused download" \
   "error: unable to download 'https://cache.nixos.org/nar/0lcr2gaszbw9b56hag8vn8hs0pnpr1bda6x6d4cjsynf46hlxvi8.nar.zst': HTTP error 416" "$(get "$d" evidence)"
 
+echo "Test 81: CI builds a change whose commit message is refused, and still fails for the message"
+ci="$standard_root/.github/workflows/package-ci.yml"
+step() { awk -v name="$1" '$0 ~ "^      - name: " name { on = 1; print; next } on && /^      - / { exit } on { print }' "$ci"; }
+check "the message check lets the steps after it run" "1" "$(step 'Check every commit message in the range' | grep -c '^        continue-on-error: true$')"
+check "and has an id the last step reads" "1" "$(step 'Check every commit message in the range' | grep -c '^        id: messages$')"
+check "a last step fails the job when a message was refused" "1" \
+  "$(step 'Fail the job when a commit message was refused' | grep -c "^        if: steps.messages.outcome == 'failure'$")"
+check "and that step comes after the build" "yes" \
+  "$(awk '/^      - name: Build the checks this push changed/ { b = NR } /^      - name: Fail the job when a commit message was refused/ { f = NR } END { print (b && f && f > b ? "yes" : "no") }' "$ci")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"
