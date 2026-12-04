@@ -17,9 +17,10 @@ commit, and the release branch fast-forwards to it.
 
 Fleet check: each consumer under PKG_REPOS_DIR is cloned at its origin/main (HEAD when it has no
 remote), the clone is rolled to the candidate (pin and synced files), and every system it declares
-is evaluated with std overridden to the candidate. Every check whose derivation the candidate
-changed is built on each system this host or its builders can build; any other system is evaluated
-only, and the tag message says so.
+is evaluated with std overridden to the candidate. Of the checks whose derivation the candidate
+changed, those the standard defines are built on each system this host or its builders can build,
+unless one needs a package or check of the consumer's own; every other changed check is evaluated
+only, and the tag message counts both per system.
 
 Exit: 0 released (or dry run passed), 1 refused or a consumer failed, 2 usage.
 USAGE
@@ -29,7 +30,43 @@ STD="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 changed_drvs() {
   jq -r --arg s "$3" --slurpfile b "$1" \
-    '($b[0] | [.[]? | .[]?]) as $old | (.[$s] // {}) | .[] | select(. as $d | $old | index($d) | not)' "$2"
+    '($b[0] | [.[]? | .[]? | .drv]) as $old | (.[$s] // {}) | .[] | .drv | select(. as $d | $old | index($d) | not)' "$2"
+}
+
+fleet_check_system() {
+  local base="$1" cand="$2" packages="$3" system="$4" here="$5" log="$6" changed standard own drv closure evaluated=0
+  local -a build=()
+  changed=$(changed_drvs "$base" "$cand" "$system") || return 1
+  standard=$(jq -r --arg s "$system" '(.[$s] // {}) | .[] | select(.standard) | .drv' "$cand") || return 1
+  own=$(jq -r --arg s "$system" --slurpfile p "$packages" \
+    '((.[$s] // {}) | .[] | select(.standard | not) | .drv), (($p[0][$s] // {}) | .[])' "$cand") || return 1
+  while IFS= read -r drv; do
+    [ -n "$drv" ] || continue
+    if [ "$here" = 1 ] && grep -qxF -- "$drv" <<<"$standard"; then
+      closure=$(nix-store --query --requisites "$drv") || return 1
+      if [ -z "$own" ] || ! grep -qxF -f <(printf '%s\n' "$own") <<<"$closure"; then
+        build+=("$drv")
+        continue
+      fi
+    fi
+    evaluated=$((evaluated + 1))
+  done <<<"$changed"
+  if [ "${#build[@]}" -gt 0 ] && ! nix build --no-link --keep-going "${build[@]/%/^*}" >>"$log" 2>&1; then
+    return 2
+  fi
+  printf '%s %s %s\n' "$system" "${#build[@]}" "$evaluated"
+}
+
+per_system() {
+  local counts="$1"
+  shift
+  awk -v here="$*" '
+    BEGIN { n = split(here, built_here, " "); for (i = 1; i <= n; i++) buildable[built_here[i]] = 1 }
+    { built[$1] += $2; evaluated[$1] += $3 }
+    END {
+      for (s in built) printf "- %s: %d built, %d evaluated only%s\n", s, built[s], evaluated[s], (s in buildable) ? "" : ", no host here builds it"
+    }
+  ' "$counts" | sort
 }
 
 build_systems() {
@@ -65,7 +102,14 @@ eval_checks() {
   local flake="$1"
   shift
   nix eval --json "$flake#checks" "$@" --option allow-import-from-derivation false \
-    --apply 'builtins.mapAttrs (_: builtins.mapAttrs (_: c: c.drvPath))'
+    --apply 'builtins.mapAttrs (_: builtins.mapAttrs (_: c: { drv = c.drvPath; standard = (c.definedByTheStandard or false) == true; }))'
+}
+
+eval_packages() {
+  local flake="$1"
+  shift
+  nix eval --json "$flake#packages" "$@" --option allow-import-from-derivation false \
+    --apply 'builtins.mapAttrs (_: builtins.mapAttrs (_: p: p.drvPath))'
 }
 
 refuse() {
@@ -161,8 +205,9 @@ main() {
   [ "${#systems[@]}" -gt 0 ] || refuse "could not read which systems this host builds"
   echo "== release $version ($sha): this host builds ${systems[*]}"
 
-  local verified=0 built=0 failed=0 repo dir clone log s
-  local -a failures=() eval_only=() skipped=()
+  local verified=0 failed=0 repo dir clone log s counted rc here s_built s_evaluated
+  local -a failures=() skipped=()
+  : >"$work/counts"
   while IFS= read -r dir; do
     repo=$(basename "$dir")
     [ -e "$dir/.git" ] && [ -f "$dir/.github/update.json" ] || continue
@@ -221,22 +266,33 @@ main() {
       failures+=("$repo: does not evaluate against $version; $log")
       continue
     fi
+    if ! eval_packages "git+file://$clone" --override-input std "git+file://$STD?rev=$sha" >"$work/$repo.packages.json" 2>>"$log"; then
+      failures+=("$repo: its packages do not evaluate against $version; $log")
+      continue
+    fi
     local repo_failed=0
     for s in $(jq -r 'keys[]' "$work/$repo.cand.json"); do
-      local -a changed
-      mapfile -t changed < <(changed_drvs "$work/$repo.base.json" "$work/$repo.cand.json" "$s")
-      [ "${#changed[@]}" -gt 0 ] || continue
+      here=0
       if grep -qxF "$s" <<<"$(printf '%s\n' "${systems[@]}")"; then
-        echo "  $repo: building ${#changed[@]} changed check(s) for $s"
-        if nix build --no-link --keep-going "${changed[@]/%/^*}" >>"$log" 2>&1; then
-          built=$((built + ${#changed[@]}))
-        else
-          failures+=("$repo: a changed check fails on $s; $log")
-          repo_failed=1
-        fi
-      else
-        eval_only+=("$repo on $s: ${#changed[@]} changed check(s) evaluated, not built")
+        here=1
       fi
+      counted=$(fleet_check_system "$work/$repo.base.json" "$work/$repo.cand.json" "$work/$repo.packages.json" "$s" "$here" "$log")
+      rc=$?
+      case $rc in
+      0)
+        printf '%s\n' "$counted" >>"$work/counts"
+        read -r _ s_built s_evaluated <<<"$counted"
+        echo "  $repo on $s: $s_built changed check(s) built, $s_evaluated evaluated only"
+        ;;
+      2)
+        failures+=("$repo: a changed check the standard defines fails on $s; $log")
+        repo_failed=1
+        ;;
+      *)
+        failures+=("$repo: could not tell which changed checks of $s the standard defines; $log")
+        repo_failed=1
+        ;;
+      esac
     done
     if [ "$repo_failed" -eq 0 ]; then
       verified=$((verified + 1))
@@ -252,17 +308,16 @@ main() {
   fi
   [ "$verified" -gt 0 ] || refuse "no consumer found under $repos_dir"
 
-  local msg="$work/tag-message"
+  local msg="$work/tag-message" counts
+  counts=$(per_system "$work/counts" "${systems[@]}") || refuse "could not count the changed checks per system from $work/counts"
   {
     printf 'nix-packaging-standard %s\n\n' "$version"
     cat "$notes"
     printf '\n'
     printf 'Fleet check: %s consumer(s) cloned at origin/main, rolled to %s and evaluated on\n' "$verified" "$sha"
-    printf 'every declared system; %s changed check(s) built on %s.\n' "$built" "${systems[*]}"
-    if [ "${#eval_only[@]}" -gt 0 ]; then
-      printf '\nEvaluated only, no host here builds the system:\n'
-      printf -- '- %s\n' "${eval_only[@]}"
-    fi
+    printf 'every declared system. Of the changed checks, those the standard defines were built\n'
+    printf 'where this host builds the system, and every other one was evaluated only:\n'
+    printf '%s\n' "$counts"
     if [ "${#skipped[@]}" -gt 0 ]; then
       printf '\nLeft out of the fleet check on request: %s\n' "${skipped[*]}"
     fi

@@ -2170,8 +2170,8 @@ mkdir -p "$d/bin"
 (
   # shellcheck source=/dev/null
   source "$STD/scripts/release.sh"
-  printf '{"x86_64-linux":{"a":"/nix/store/a.drv","b":"/nix/store/b.drv"},"aarch64-linux":{"c":"/nix/store/c.drv"}}\n' >"$d/base.json"
-  printf '{"x86_64-linux":{"a":"/nix/store/a.drv","b":"/nix/store/b2.drv","n":"/nix/store/n.drv"},"aarch64-linux":{"c":"/nix/store/c.drv"}}\n' >"$d/cand.json"
+  printf '{"x86_64-linux":{"a":{"drv":"/nix/store/a.drv","standard":true},"b":{"drv":"/nix/store/b.drv","standard":true}},"aarch64-linux":{"c":{"drv":"/nix/store/c.drv","standard":false}}}\n' >"$d/base.json"
+  printf '{"x86_64-linux":{"a":{"drv":"/nix/store/a.drv","standard":true},"b":{"drv":"/nix/store/b2.drv","standard":true},"n":{"drv":"/nix/store/n.drv","standard":false}},"aarch64-linux":{"c":{"drv":"/nix/store/c.drv","standard":false}}}\n' >"$d/cand.json"
   check "a changed and a new check are the changed ones" "/nix/store/b2.drv /nix/store/n.drv" "$(changed_drvs "$d/base.json" "$d/cand.json" x86_64-linux | sort | tr '\n' ' ' | sed 's/ $//')"
   check "an unchanged system has nothing to build" "" "$(changed_drvs "$d/base.json" "$d/cand.json" aarch64-linux)"
   echo '{}' >"$d/empty.json"
@@ -4766,6 +4766,95 @@ check "and installs the hooks the consumer declares, its own exclude included" "
 check "and the hook it installs runs a live program and that config" "" "$(bash "$standard_root/scripts/hook-live.sh" "$d/consumer")"
 (cd "$d/consumer" && TMPDIR="$d/tmp" nix flake check) >"$d/check.log" 2>&1
 check "nix flake check on this host builds none of the consumer's packages" "0" "$?"
+
+echo "Test 86: the release's fleet check builds the changed checks the standard defines in a consumer, and only evaluates the consumer's own packages and checks"
+d="$WORK/t86"
+mkdir -p "$d/consumer" "$d/bin"
+cat >"$d/consumer/flake.nix" <<NIX
+{
+  inputs = {
+    std.url = "git+file://$standard_root?shallow=1";
+    nixpkgs.follows = "std/nixpkgs";
+    flake-parts.follows = "std/flake-parts";
+    git-hooks.follows = "std/git-hooks";
+  };
+  outputs =
+    inputs:
+    inputs.flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = [ "$sys" ];
+      imports = [ inputs.std.flakeModules.base ];
+      perSystem =
+        { pkgs, self', ... }:
+        {
+          packages.default = pkgs.runCommand "consumer-package" { } "exit 1";
+          checks.consumer-check = pkgs.runCommand "consumer-check" { } "exit 1";
+          checks.std-named-like-the-standard = pkgs.runCommand "std-named-like-the-standard" { } "exit 1";
+          std.detect.types-python = {
+            mode = "report";
+            paths = [ "." ];
+            python = self'.packages.default;
+          };
+        };
+    };
+}
+NIX
+(cd "$d/consumer" && git init -q && git add -A &&
+  git -c user.name=t -c user.email=t@localhost commit -q -m fixture) >"$d/setup.log" 2>&1
+check "the fixture consumer is committed" "0" "$?"
+real_nix=$(command -v nix)
+cat >"$d/bin/nix" <<SH
+#!/usr/bin/env bash
+if [ "\$1" = build ]; then
+  printf '%s\n' "\${@:2}" >>"$d/built"
+  [ -z "\${STUB_BUILD_FAILS:-}" ]
+  exit
+fi
+exec "$real_nix" "\$@"
+SH
+chmod +x "$d/bin/nix"
+(
+  # shellcheck source=/dev/null
+  source "$standard_root/scripts/release.sh"
+  flake="git+file://$d/consumer"
+  eval_checks "$flake" >"$d/cand.json" 2>"$d/eval.log"
+  check "the consumer's checks evaluate" "0" "$?"
+  eval_packages "$flake" >"$d/packages.json" 2>>"$d/eval.log"
+  check "and so do its packages" "0" "$?"
+  marked() { jq -r --arg s "$sys" --arg n "$1" '.[$s][$n].standard' "$d/cand.json"; }
+  check "a check the standard defines is marked as the standard's" "true" "$(marked std-conformance)"
+  check "a detection the consumer switched on is too" "true" "$(marked std-detect-types-python)"
+  check "the consumer's own check is not, even when its name starts like the standard's" "false false" "$(marked consumer-check) $(marked std-named-like-the-standard)"
+  check "nor is the alias of its package" "false" "$(marked package-default)"
+  package=$(jq -r --arg s "$sys" '.[$s].default' "$d/packages.json")
+  detection=$(jq -r --arg s "$sys" '.[$s]["std-detect-types-python"].drv' "$d/cand.json")
+  check "the detection's derivation needs the consumer's package" "1" "$(nix-store --query --requisites "$detection" | grep -cxF "$package")"
+  echo '{}' >"$d/base.json"
+  total=$(jq -r --arg s "$sys" '.[$s] | length' "$d/cand.json")
+  expected=$(jq -r --arg s "$sys" '.[$s] | to_entries[] | select(.key | startswith("std-")) | select(.key != "std-named-like-the-standard" and .key != "std-detect-types-python") | .key' "$d/cand.json" | sort)
+  counted=$(PATH="$d/bin:$PATH" fleet_check_system "$d/base.json" "$d/cand.json" "$d/packages.json" "$sys" 1 "$d/build.log")
+  check "on a system this host builds, the standard's changed checks are built and the rest only evaluated" \
+    "$sys $(wc -l <<<"$expected") $((total - $(wc -l <<<"$expected")))" "$counted"
+  built=$(sed 's/\^\*$//' "$d/built" | grep '^/nix/store/' | while IFS= read -r drv; do
+    jq -r --arg s "$sys" --arg d "$drv" '.[$s] | to_entries[] | select(.value.drv == $d) | .key' "$d/cand.json"
+  done | sort)
+  check "and what it builds is the checks the standard defines, but for the one that needs the consumer's package" "$expected" "$built"
+  rm -f "$d/built"
+  counted=$(PATH="$d/bin:$PATH" fleet_check_system "$d/base.json" "$d/cand.json" "$d/packages.json" "$sys" 0 "$d/build.log")
+  check "on a system no host here builds, every changed check is evaluated and nothing is built" "$sys 0 $total absent" \
+    "$counted $([ -e "$d/built" ] && echo present || echo absent)"
+  cp "$d/cand.json" "$d/same.json"
+  counted=$(PATH="$d/bin:$PATH" fleet_check_system "$d/same.json" "$d/cand.json" "$d/packages.json" "$sys" 1 "$d/build.log")
+  check "an unchanged check is neither built nor counted" "$sys 0 0 absent" \
+    "$counted $([ -e "$d/built" ] && echo present || echo absent)"
+  PATH="$d/bin:$PATH" STUB_BUILD_FAILS=1 fleet_check_system "$d/base.json" "$d/cand.json" "$d/packages.json" "$sys" 1 "$d/build.log" >/dev/null
+  check "a built check that fails fails the consumer" "2" "$?"
+  printf '%s\n' "x86_64-linux 2 3" "aarch64-linux 0 4" "x86_64-linux 1 0" >"$d/counts"
+  check "the tag message counts what was built and what only evaluated per system, and names a system no host here builds" \
+    "- aarch64-linux: 0 built, 4 evaluated only, no host here builds it|- x86_64-linux: 3 built, 3 evaluated only" \
+    "$(per_system "$d/counts" x86_64-linux i686-linux | paste -sd '|')"
+  printf '%s %s\n' "$pass" "$fail" >"$d/counts.result"
+)
+read -r pass fail <"$d/counts.result"
 
 echo
 echo "------------------------------------------"

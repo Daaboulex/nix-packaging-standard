@@ -33,6 +33,7 @@ let
       packages = [ pkgs.nil ];
     };
   buildsNothing = lib.subtractLists config.systems (import ../systems.nix);
+  standard = import ./standard-checks.nix lib;
 in
 {
   imports = [
@@ -184,215 +185,217 @@ in
       # are composed by the same mkDevShell.
       devShells.default = devShell pkgs config;
 
-      checks = (lib.mapAttrs' (n: v: lib.nameValuePair "package-${n}" v) buildable) // {
-        std-conformance =
-          pkgs.runCommand "std-conformance" { passthru.required = builtins.attrNames synced; }
-            (
-              (lib.concatStringsSep "\n" (
-                lib.mapAttrsToList (dst: canon: ''
-                  if ! diff -u ${canon} ${src + "/${dst}"}; then
-                    echo "::error::${dst} drifted from the canonical nix-packaging-standard"
-                    exit 1
-                  fi
-                  echo "ok  ${dst}"
-                '') synced
-              ))
-              + "\ntouch \"$out\"\n"
-            );
+      checks =
+        (lib.mapAttrs' (n: v: lib.nameValuePair "package-${n}" v) buildable)
+        // standard {
+          std-conformance =
+            pkgs.runCommand "std-conformance" { passthru.required = builtins.attrNames synced; }
+              (
+                (lib.concatStringsSep "\n" (
+                  lib.mapAttrsToList (dst: canon: ''
+                    if ! diff -u ${canon} ${src + "/${dst}"}; then
+                      echo "::error::${dst} drifted from the canonical nix-packaging-standard"
+                      exit 1
+                    fi
+                    echo "ok  ${dst}"
+                  '') synced
+                ))
+                + "\ntouch \"$out\"\n"
+              );
 
-        std-no-retired-copies =
-          pkgs.runCommand "std-no-retired-copies" { passthru.present = retiredPresent; }
-            (
-              if retiredPresent == [ ] then
+          std-no-retired-copies =
+            pkgs.runCommand "std-no-retired-copies" { passthru.present = retiredPresent; }
+              (
+                if retiredPresent == [ ] then
+                  ''touch "$out"''
+                else
+                  lib.concatMapStringsSep "\n" (
+                    dst: "echo ${lib.escapeShellArg "::error::${retiredReason dst}"}"
+                  ) retiredPresent
+                  + "\nexit 1\n"
+              );
+
+          std-rule-files = pkgs.runCommand "std-rule-files" { passthru.found = ruleFiles; } (
+            if ruleFileErrors == [ ] then
+              ''touch "$out"''
+            else
+              lib.concatMapStringsSep "\n" (e: "echo ${lib.escapeShellArg "::error::${e}"}") ruleFileErrors
+              + "\nexit 1\n"
+          );
+
+          std-follows-release =
+            pkgs.runCommand "std-follows-release" { passthru.declared = declaredStdUrl; }
+              (
+                if declaredStdUrl == releaseUrl then
+                  ''touch "$out"''
+                else
+                  ''
+                    echo ${lib.escapeShellArg "::error::inputs.std.url is '${declaredStdUrl}'; it must be '${releaseUrl}', so the scheduled lock refresh moves this repository to each verified release instead of leaving it on the one it was pinned to"}
+                    exit 1
+                  ''
+              );
+
+          # Self-contained dev state: the baseline .gitignore must keep build
+          # outputs and shell state out of the tree -- the dev shell writes tool
+          # caches into .devshell/ by contract (lib.devStateHook), and a missing
+          # ignore entry would let that state (or result symlinks) get committed.
+          # Every dev shell this repo defines must run devStateHook before the
+          # hook tool git-hooks is configured with, or the tool writes its cache
+          # into the real home first. std-home-proof catches that only when the
+          # write actually happens; this reads the composed hook, so a wrong
+          # order is caught before it bites and without entering the shell at
+          # all. The strings are compared in Nix and never written to the store,
+          # so a hook that interpolates a large package does not drag it into
+          # the check.
+          std-devshell-order =
+            let
+              tool = config.pre-commit.settings.package;
+              offending = lib.attrNames (
+                lib.filterAttrs (
+                  _: shell:
+                  let
+                    parts = lib.splitString (builtins.unsafeDiscardStringContext (lib.getExe tool)) (
+                      shell.shellHook or ""
+                    );
+                  in
+                  lib.length parts > 1 && !lib.hasInfix (import ../lib.nix).devStateHook (lib.head parts)
+                ) config.devShells
+              );
+            in
+            pkgs.runCommand "std-devshell-order" { passthru = { inherit offending; }; } (
+              if offending == [ ] then
                 ''touch "$out"''
               else
                 lib.concatMapStringsSep "\n" (
-                  dst: "echo ${lib.escapeShellArg "::error::${retiredReason dst}"}"
-                ) retiredPresent
+                  name:
+                  "echo ${lib.escapeShellArg "::error::devShell ${name} runs ${tool.name} before inputs.std.lib.devStateHook has pinned its home, so it writes the real home; compose it with inputs.std.lib.mkDevShell"}"
+                ) offending
                 + "\nexit 1\n"
             );
 
-        std-rule-files = pkgs.runCommand "std-rule-files" { passthru.found = ruleFiles; } (
-          if ruleFileErrors == [ ] then
-            ''touch "$out"''
-          else
-            lib.concatMapStringsSep "\n" (e: "echo ${lib.escapeShellArg "::error::${e}"}") ruleFileErrors
-            + "\nexit 1\n"
-        );
+          std-devstate = pkgs.runCommand "std-devstate" { } ''
+            gi=${src + "/.gitignore"}
+            canon=${../.gitignore}
+            [ -f "$gi" ] || { echo "::error::no .gitignore (fleet baseline required)"; exit 1; }
+            miss=0
+            while IFS= read -r entry; do
+              case "$entry" in "# advisory"*) break ;; "" | "#"*) continue ;; esac
+              grep -qxF "$entry" "$gi" || { echo "::error::.gitignore misses fleet-baseline entry: $entry"; miss=1; }
+            done < "$canon"
+            [ "$miss" = 0 ] || exit 1
+            touch "$out"
+          '';
 
-        std-follows-release =
-          pkgs.runCommand "std-follows-release" { passthru.declared = declaredStdUrl; }
-            (
-              if declaredStdUrl == releaseUrl then
+          std-homestate = pkgs.runCommand "std-homestate" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
+            hits=$(grep -rn 'home\.file\."\.' ${src} --include='*.nix' || true)
+            if [ -n "$hits" ]; then
+              echo "::error::a module declares a file in the home root; an app's state belongs in its XDG place"
+              echo "$hits"
+              echo "use xdg.configFile/xdg.dataFile, or the variable the app documents."
+              echo "an upstream that hardcodes a home-root path is named in the README with the file and line that proves it."
+              exit 1
+            fi
+            touch "$out"
+          '';
+          std-update-json =
+            pkgs.runCommand "std-update-json"
+              {
+                nativeBuildInputs = [
+                  pkgs.check-jsonschema
+                  pkgs.jq
+                ];
+              }
+              ''
+                check-jsonschema --schemafile ${../update.schema.json} ${src}/.github/update.json
+                cd ${src}
+                GITHUB_OUTPUT=$(mktemp) bash ${../update.sh} --check-config
+                touch "$out"
+              '';
+
+          std-nix-blocks-parse =
+            pkgs.runCommand "std-nix-blocks-parse" { nativeBuildInputs = [ pkgs.nix ]; }
+              ''
+                cd ${src}
+                bash ${../scripts/check-nix-blocks.sh}
+                touch "$out"
+              '';
+
+          std-meta-maintainers =
+            let
+              malformed = lib.concatLists (
+                lib.mapAttrsToList (
+                  pname: p:
+                  lib.imap0 (
+                    i: m:
+                    if builtins.isAttrs m && m ? name then
+                      null
+                    else
+                      "${pname}: meta.maintainers[${toString i}] must be an attrset carrying a 'name' attribute (nixpkgs maintainer shape), got ${builtins.typeOf m}"
+                  ) (p.meta.maintainers or [ ])
+                ) config.packages
+              );
+              errors = lib.filter (e: e != null) malformed;
+            in
+            pkgs.runCommand "std-meta-maintainers" { } (
+              if errors == [ ] then
                 ''touch "$out"''
               else
-                ''
-                  echo ${lib.escapeShellArg "::error::inputs.std.url is '${declaredStdUrl}'; it must be '${releaseUrl}', so the scheduled lock refresh moves this repository to each verified release instead of leaving it on the one it was pinned to"}
+                lib.concatMapStringsSep "\n" (e: "echo ${lib.escapeShellArg ("::error::" + e)}") errors
+                + "\nexit 1\n"
+            );
+
+          std-no-fail-open =
+            let
+              inherit (import ../lib.nix) failOpenPatterns failOpenScan;
+              scan = failOpenScan { inherit lib src; };
+            in
+            pkgs.runCommand "std-no-fail-open" { } ''
+              bad=0
+              ${lib.concatMapStringsSep "\n" scan failOpenPatterns}
+              bash ${../scripts/check-in-place-edits.sh} ${src} || bad=1
+              [ "$bad" = 0 ] || exit 1
+              echo "ok: no fail-open shell shapes"
+              touch "$out"
+            '';
+
+          std-no-deprecated-system = pkgs.runCommand "std-no-deprecated-system" { } ''
+            if grep -rnE '\b(final|prev|pkgs|stdenv)\.system\b|inherit[[:space:]]*\((final|prev|pkgs|stdenv)\)[[:space:]]*system\b' ${src} --include='*.nix'; then
+              echo "::error::deprecated 'system' read above -- use stdenv.hostPlatform.system (nixpkgs aliases.nix warnAlias, 25.11+)"
+              exit 1
+            fi
+            touch "$out"
+          '';
+
+          std-no-host-profile =
+            pkgs.runCommand "std-no-host-profile" { nativeBuildInputs = [ pkgs.gnugrep ]; }
+              ''
+                hits=$(grep -rnE '/run/current-system|/etc/profiles/per-user|/nix/var/nix/profiles|\.nix-profile' ${src} --include='*.nix' --include='*.sh' || true)
+                if [ -n "$hits" ]; then
+                  echo "::error::a package reads the host's profile instead of pinning what it needs"
+                  echo "$hits"
+                  echo "name the dependency in the derivation and refer to it by store path."
+                  echo "a profile holds whatever that machine has installed: the program can be a different version, or absent, and nothing reports it at runtime."
                   exit 1
-                ''
-            );
+                fi
+                touch "$out"
+              '';
 
-        # Self-contained dev state: the baseline .gitignore must keep build
-        # outputs and shell state out of the tree -- the dev shell writes tool
-        # caches into .devshell/ by contract (lib.devStateHook), and a missing
-        # ignore entry would let that state (or result symlinks) get committed.
-        # Every dev shell this repo defines must run devStateHook before the
-        # hook tool git-hooks is configured with, or the tool writes its cache
-        # into the real home first. std-home-proof catches that only when the
-        # write actually happens; this reads the composed hook, so a wrong
-        # order is caught before it bites and without entering the shell at
-        # all. The strings are compared in Nix and never written to the store,
-        # so a hook that interpolates a large package does not drag it into
-        # the check.
-        std-devshell-order =
-          let
-            tool = config.pre-commit.settings.package;
-            offending = lib.attrNames (
-              lib.filterAttrs (
-                _: shell:
-                let
-                  parts = lib.splitString (builtins.unsafeDiscardStringContext (lib.getExe tool)) (
-                    shell.shellHook or ""
-                  );
-                in
-                lib.length parts > 1 && !lib.hasInfix (import ../lib.nix).devStateHook (lib.head parts)
-              ) config.devShells
-            );
-          in
-          pkgs.runCommand "std-devshell-order" { passthru = { inherit offending; }; } (
-            if offending == [ ] then
-              ''touch "$out"''
-            else
-              lib.concatMapStringsSep "\n" (
-                name:
-                "echo ${lib.escapeShellArg "::error::devShell ${name} runs ${tool.name} before inputs.std.lib.devStateHook has pinned its home, so it writes the real home; compose it with inputs.std.lib.mkDevShell"}"
-              ) offending
-              + "\nexit 1\n"
-          );
-
-        std-devstate = pkgs.runCommand "std-devstate" { } ''
-          gi=${src + "/.gitignore"}
-          canon=${../.gitignore}
-          [ -f "$gi" ] || { echo "::error::no .gitignore (fleet baseline required)"; exit 1; }
-          miss=0
-          while IFS= read -r entry; do
-            case "$entry" in "# advisory"*) break ;; "" | "#"*) continue ;; esac
-            grep -qxF "$entry" "$gi" || { echo "::error::.gitignore misses fleet-baseline entry: $entry"; miss=1; }
-          done < "$canon"
-          [ "$miss" = 0 ] || exit 1
-          touch "$out"
-        '';
-
-        std-homestate = pkgs.runCommand "std-homestate" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
-          hits=$(grep -rn 'home\.file\."\.' ${src} --include='*.nix' || true)
-          if [ -n "$hits" ]; then
-            echo "::error::a module declares a file in the home root; an app's state belongs in its XDG place"
-            echo "$hits"
-            echo "use xdg.configFile/xdg.dataFile, or the variable the app documents."
-            echo "an upstream that hardcodes a home-root path is named in the README with the file and line that proves it."
-            exit 1
-          fi
-          touch "$out"
-        '';
-        std-update-json =
-          pkgs.runCommand "std-update-json"
-            {
-              nativeBuildInputs = [
-                pkgs.check-jsonschema
-                pkgs.jq
-              ];
-            }
-            ''
-              check-jsonschema --schemafile ${../update.schema.json} ${src}/.github/update.json
+          std-temporary-fixes =
+            let
+              fixes = lib.optionals (builtins.pathExists (src + "/overlays")) (
+                lib.filter (lib.hasSuffix ".nix") (builtins.attrNames (builtins.readDir (src + "/overlays")))
+              );
+              unit = name: [ "overlays/${name}" ] ++ (import (src + "/overlays/${name}")).meta.owns or [ ];
+            in
+            pkgs.runCommand "std-temporary-fixes" { } ''
               cd ${src}
-              GITHUB_OUTPUT=$(mktemp) bash ${../update.sh} --check-config
+              bad=0
+              ${lib.concatMapStrings (name: ''
+                find . -type f -printf '%P\0' | bash ${../scripts/check-fix-unit.sh} ${lib.escapeShellArgs (unit name)} || bad=1
+              '') fixes}
+              [ "$bad" = 0 ] || exit 1
               touch "$out"
             '';
-
-        std-nix-blocks-parse =
-          pkgs.runCommand "std-nix-blocks-parse" { nativeBuildInputs = [ pkgs.nix ]; }
-            ''
-              cd ${src}
-              bash ${../scripts/check-nix-blocks.sh}
-              touch "$out"
-            '';
-
-        std-meta-maintainers =
-          let
-            malformed = lib.concatLists (
-              lib.mapAttrsToList (
-                pname: p:
-                lib.imap0 (
-                  i: m:
-                  if builtins.isAttrs m && m ? name then
-                    null
-                  else
-                    "${pname}: meta.maintainers[${toString i}] must be an attrset carrying a 'name' attribute (nixpkgs maintainer shape), got ${builtins.typeOf m}"
-                ) (p.meta.maintainers or [ ])
-              ) config.packages
-            );
-            errors = lib.filter (e: e != null) malformed;
-          in
-          pkgs.runCommand "std-meta-maintainers" { } (
-            if errors == [ ] then
-              ''touch "$out"''
-            else
-              lib.concatMapStringsSep "\n" (e: "echo ${lib.escapeShellArg ("::error::" + e)}") errors
-              + "\nexit 1\n"
-          );
-
-        std-no-fail-open =
-          let
-            inherit (import ../lib.nix) failOpenPatterns failOpenScan;
-            scan = failOpenScan { inherit lib src; };
-          in
-          pkgs.runCommand "std-no-fail-open" { } ''
-            bad=0
-            ${lib.concatMapStringsSep "\n" scan failOpenPatterns}
-            bash ${../scripts/check-in-place-edits.sh} ${src} || bad=1
-            [ "$bad" = 0 ] || exit 1
-            echo "ok: no fail-open shell shapes"
-            touch "$out"
-          '';
-
-        std-no-deprecated-system = pkgs.runCommand "std-no-deprecated-system" { } ''
-          if grep -rnE '\b(final|prev|pkgs|stdenv)\.system\b|inherit[[:space:]]*\((final|prev|pkgs|stdenv)\)[[:space:]]*system\b' ${src} --include='*.nix'; then
-            echo "::error::deprecated 'system' read above -- use stdenv.hostPlatform.system (nixpkgs aliases.nix warnAlias, 25.11+)"
-            exit 1
-          fi
-          touch "$out"
-        '';
-
-        std-no-host-profile =
-          pkgs.runCommand "std-no-host-profile" { nativeBuildInputs = [ pkgs.gnugrep ]; }
-            ''
-              hits=$(grep -rnE '/run/current-system|/etc/profiles/per-user|/nix/var/nix/profiles|\.nix-profile' ${src} --include='*.nix' --include='*.sh' || true)
-              if [ -n "$hits" ]; then
-                echo "::error::a package reads the host's profile instead of pinning what it needs"
-                echo "$hits"
-                echo "name the dependency in the derivation and refer to it by store path."
-                echo "a profile holds whatever that machine has installed: the program can be a different version, or absent, and nothing reports it at runtime."
-                exit 1
-              fi
-              touch "$out"
-            '';
-
-        std-temporary-fixes =
-          let
-            fixes = lib.optionals (builtins.pathExists (src + "/overlays")) (
-              lib.filter (lib.hasSuffix ".nix") (builtins.attrNames (builtins.readDir (src + "/overlays")))
-            );
-            unit = name: [ "overlays/${name}" ] ++ (import (src + "/overlays/${name}")).meta.owns or [ ];
-          in
-          pkgs.runCommand "std-temporary-fixes" { } ''
-            cd ${src}
-            bad=0
-            ${lib.concatMapStrings (name: ''
-              find . -type f -printf '%P\0' | bash ${../scripts/check-fix-unit.sh} ${lib.escapeShellArgs (unit name)} || bad=1
-            '') fixes}
-            [ "$bad" = 0 ] || exit 1
-            touch "$out"
-          '';
-      };
+        };
     };
 }

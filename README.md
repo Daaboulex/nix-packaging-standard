@@ -741,11 +741,16 @@ It then runs the fleet check: each consumer is fetched and cloned at its
 candidate (pin and synced files), and every system the consumer
 declares is evaluated with `std` overridden to the candidate. A check whose
 derivation did not change cannot change its result, so only the changed ones
-are built, on every system this host or its remote builders build; any other
-system is evaluated only. The tag message records how many consumers passed,
-how many changed checks were built and where, which systems were evaluated
-only, and every consumer left out with `--skip`. One failing consumer refuses
-the release.
+count. Of those, only the checks the standard defines are built, those `base`
+and its detections add, which `flake-modules/standard-checks.nix` marks, on
+every system this host or its remote builders build, and not one whose
+derivation needs a package or check of the consumer's own. Every other
+changed check is evaluated only, so a release never builds a consumer's own
+package: a synced file changes the source of every consumer that builds from
+its whole tree, and with it every package check. The tag message records how
+many consumers passed, how many changed checks were built and how many only
+evaluated on each system, and every consumer left out with `--skip`. One
+failing consumer refuses the release.
 
 When a release changes what consumers carry (every file `synced-files.json`
 names, the map itself, a file under `heads/`, or the baseline `.gitignore`),
