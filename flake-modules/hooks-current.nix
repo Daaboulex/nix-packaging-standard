@@ -16,7 +16,7 @@ pkgs.writeShellApplication {
       exit 1
     fi
     system=$(nix config show system)
-    declared=$(nix eval --raw "$root#devShells.$system.default.hookConfig")
+    declared=$(nix eval --raw --no-write-lock-file "$root#devShells.$system.default.hookConfig")
     if [ "$installed" != "$declared" ]; then
       echo "std-hooks-current: the hooks here run $installed, but this tree declares $declared; refresh them with: nix develop -c true"
       exit 1
