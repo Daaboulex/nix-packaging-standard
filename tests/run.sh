@@ -1572,6 +1572,18 @@ NIX
     }
   }
 
+  d="$WORK/t23pins"
+  hook_fixture "$d" ""
+  mkdir -p "$d/.github/workflows"
+  printf '      - uses: DeterminateSystems/determinate-nix-action@16f94ba7aae399b9f9077c254b6719ec6de7e3e3 # v3.24.2\n' >"$d/.github/workflows/own.yml"
+  (cd "$d" && git add -A && git commit -qm workflow)
+  run_hook "$d"
+  check "after-lock-update moves a stale action pin of the repo's own workflow and exits 0" "0" "$?"
+  check "the workflow now carries the standard's pin" \
+    "$(grep -rhoE -m1 'uses: DeterminateSystems/determinate-nix-action@[0-9a-f]{40} # [^ ]+' "$STD/.github/workflows" | head -1)" \
+    "$(grep -oE 'uses: .*' "$d/.github/workflows/own.yml")"
+  check "and it is staged" ".github/workflows/own.yml" "$(cd "$d" && git diff --cached --name-only)"
+
   d="$WORK/t23f"
   reference_fixture "$d" tracked
   run_hook "$d"
@@ -4654,6 +4666,41 @@ sed "s/(needs\.verify\.result == 'success' || needs\.verify\.result == 'skipped'
 check "and it names each twin that would: a download on the rehearsal's word, an output verify did not apply, an apply after the build, a publish after a failed verify" \
   "publish downloads the regeneration without verify handing it on|what verify hands publish is not the regeneration it applied|verify does not apply the regeneration before its build|publish runs after a verify job that failed" \
   "$(unbuilt "$d/rehearsed.yml")|$(unbuilt "$d/handed.yml")|$(unbuilt "$d/late.yml")|$(unbuilt "$d/failed.yml")"
+
+echo "Test 99: a repo's own workflows follow the action pins of the standard that runs them"
+d="$WORK/t99"
+mkdir -p "$d/std/.github/workflows" "$d/repo/.github/workflows"
+new_sha=4b040423529d49b1a19ba918742e0aa9aa95031a
+old_sha=16f94ba7aae399b9f9077c254b6719ec6de7e3e3
+other=1111111111111111111111111111111111111111
+cat >"$d/std/.github/workflows/a.yml" <<YML
+      - uses: DeterminateSystems/determinate-nix-action@$new_sha # v3.24.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+YML
+cat >"$d/repo/.github/workflows/own.yml" <<YML
+jobs:
+  probe:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@$old_sha # v3.24.2
+      - uses: someone/else@$other # v1
+      - uses: Daaboulex/nix-packaging-standard/.github/workflows/package-ci.yml@release
+YML
+(cd "$d/repo" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm fixture)
+(cd "$d/repo" && bash "$standard_root/move-action-pins.sh" "$d/std" >"$d/out" 2>&1)
+check "moving the pins succeeds" "0" "$?"
+check "an action the standard pins moves to the standard's commit and version" "1" \
+  "$(grep -cxF "      - uses: DeterminateSystems/determinate-nix-action@$new_sha # v3.24.3" "$d/repo/.github/workflows/own.yml")"
+check "an action already at the standard's commit, one the standard does not pin and a reusable workflow stay as they were" "3" \
+  "$(grep -cE "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1$|someone/else@$other # v1$|package-ci.yml@release$" "$d/repo/.github/workflows/own.yml")"
+check "the move is named" "1" "$(grep -c "own.yml: DeterminateSystems/determinate-nix-action $old_sha -> $new_sha" "$d/out")"
+(cd "$d/repo" && bash "$standard_root/move-action-pins.sh" "$d/std" >"$d/out2" 2>&1)
+check "a second run moves nothing and says nothing" "0 0" "$? $(wc -c <"$d/out2" | tr -d ' ')"
+printf '      - uses: actions/checkout@%s # v6\n' "$other" >>"$d/std/.github/workflows/a.yml"
+(cd "$d/repo" && bash "$standard_root/move-action-pins.sh" "$d/std" >"$d/out3" 2>&1)
+check "a standard that pins one action at two commits is refused and named" "1 1" "$? $(grep -c 'actions/checkout' "$d/out3")"
+(cd "$d/repo" && bash "$standard_root/move-action-pins.sh" "$d/nowhere" >"$d/out4" 2>&1)
+check "a standard tree with no workflows is refused" "1" "$?"
 
 echo
 echo "------------------------------------------"
