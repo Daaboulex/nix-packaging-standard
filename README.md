@@ -875,9 +875,17 @@ develop`, `nix run`, `nix shell`, and raw tool calls. Build outputs (`result*`),
 `node_modules/`, venvs) stay untracked via the baseline `.gitignore`; the
 `std-devstate` check fails a repo whose core entries went missing. The proof
 behind the rule, `std-home-proof`, runs at push time: it enters the dev shell
-in a fresh clone with an empty home and an empty TMPDIR of its own, and fails
-on anything written in the home or left in that TMPDIR beside Nix's own
-`nix-develop-*` and `nix-shell.*` folders.
+in a fresh clone with an empty home, an empty TMPDIR and a runtime dir of its
+own, then runs the hooks a commit runs over every file of that clone. After
+each it fails on anything written in the home, left in that TMPDIR beside
+Nix's own `nix-develop-*` and `nix-shell.*` folders, left in the runtime dir
+beside the hook's temp folder, or left untracked or ignored in the clone beside
+`.devshell/` and the generated hook config. It does not run a repo's tests:
+no one command runs them across the fleet (`pytest` in the dev shell in one
+repo, a sandbox runner in another, `nix flake check` alone in most). What a
+test run leaves at the top of a real clone is named by `fleet-audit`, which
+fails on every entry there beside `.devshell/` and the names the canonical
+`.gitignore` enforces.
 
 The temp folder is the one place the hook keeps outside the tree: a unix socket
 path holds at most 108 bytes, and a test that binds one under pytest's

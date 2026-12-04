@@ -149,7 +149,10 @@ in
     in
     {
       pre-commit.settings.hooks = lib.mkMerge [
-        (import ./hooks.nix { inherit pkgs lib ruffConfigArg; })
+        (import ./hooks.nix {
+          inherit pkgs lib ruffConfigArg;
+          hookTool = lib.getExe config.pre-commit.settings.package;
+        })
         {
           std-hooks-current.before = lib.attrNames (
             lib.filterAttrs (

@@ -74,6 +74,7 @@
               (import ./flake-modules/hooks.nix {
                 inherit pkgs lib;
                 ruffConfigArg = " --config ${./ruff.toml}";
+                hookTool = lib.getExe config.pre-commit.settings.package;
               })
               // {
                 check-readme-sections.enable = false;
@@ -202,6 +203,7 @@
               standardHooks = import ./flake-modules/hooks.nix {
                 inherit pkgs lib;
                 ruffConfigArg = "";
+                hookTool = lib.getExe config.pre-commit.settings.package;
               };
               commitMessageAppWithout =
                 hooks:
@@ -618,6 +620,7 @@
                 import ./flake-modules/hooks.nix {
                   inherit pkgs lib;
                   ruffConfigArg = "";
+                  hookTool = lib.getExe config.pre-commit.settings.package;
                 }
               );
               at =
@@ -1429,7 +1432,10 @@
           formatter = pkgs.writeShellScriptBin "treefmt" ''
             exec ${pkgs.nixfmt-tree}/bin/treefmt --no-cache "$@"
           '';
-          packages.std-home-proof = import ./flake-modules/home-proof.nix { inherit pkgs; };
+          packages.std-home-proof = import ./flake-modules/home-proof.nix {
+            inherit pkgs;
+            hookTool = lib.getExe config.pre-commit.settings.package;
+          };
           devShells.default = (import ./lib.nix).mkDevShell { inherit pkgs config; } {
             packages = with pkgs; [
               nil

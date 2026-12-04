@@ -5010,6 +5010,69 @@ check "a custom updater that falls back to a fixed file without GITHUB_OUTPUT ru
 check "and its outputs reach the step's GITHUB_OUTPUT once each, beside the exit code" "updated=true|new_version=2.0|exit_code=0|" "$(tr '\n' '|' <"$d/out")"
 check "and it never writes its fallback file" "no" "$([ -e "$d/update-outputs.env" ] && echo yes || echo no)"
 
+echo "Test 91: std-home-proof runs the hooks a commit runs over every file of the fresh clone, fails when one fails, and names what they wrote in the home or left in the clone"
+d="$WORK/t91"
+mkdir -p "$d/bin" "$d/repo"
+cat >"$d/bin/nix" <<'SH'
+#!/usr/bin/env bash
+[ "$1" = develop ] || exit 1
+mkdir -p .devshell "$XDG_RUNTIME_DIR/d0a1b2c"
+ln -sfnT "$XDG_RUNTIME_DIR/d0a1b2c" .devshell/tmp
+ln -sfn "${0%/bin/nix}/hooks.yaml" .pre-commit-config.yaml
+export TMPDIR="$XDG_RUNTIME_DIR/d0a1b2c" PREK_HOME="$PWD/.devshell/prek" PRE_COMMIT_HOME="$PWD/.devshell/pre-commit" XDG_CACHE_HOME="$PWD/.devshell/cache"
+shift 3
+exec "$@"
+SH
+cat >"$d/bin/hook" <<'SH'
+#!/usr/bin/env bash
+d=${0%/bin/hook}
+echo ran >>"$d/ran"
+if [ -e "$d/litter" ]; then : >left-by-a-hook.txt; fi
+if [ -e "$d/home" ]; then mkdir -p "$HOME/.hook-tool"; fi
+if [ -e "$d/fails" ]; then
+  echo "hook: the fixture hook refused"
+  exit 1
+fi
+SH
+chmod +x "$d/bin/nix" "$d/bin/hook"
+cat >"$d/hooks.yaml" <<YAML
+repos:
+  - repo: local
+    hooks:
+      - id: fixture
+        name: fixture
+        entry: $d/bin/hook
+        language: system
+        pass_filenames: false
+        always_run: true
+YAML
+printf 'use flake\n' >"$d/repo/.envrc"
+printf '.devshell/\n.pre-commit-config.yaml\n' >"$d/repo/.gitignore"
+git -C "$d/repo" init -q
+git -C "$d/repo" add .envrc .gitignore
+git -C "$d/repo" -c user.name=t -c user.email=t@localhost commit -q -m fixture
+hooked() {
+  : >"$d/ran"
+  (cd "$d/repo" && PATH="$d/bin:$PATH" "$proof") >"$d/$1.log" 2>&1
+}
+hooked clean
+check "hooks that leave nothing pass" "0" "$?"
+check "and they ran once, over the fresh clone" "1" "$(wc -l <"$d/ran")"
+check "and the proof says it ran them" "1" "$(grep -c '^std-home-proof: then ran the hooks a commit runs over every file' "$d/clean.log")"
+: >"$d/litter"
+hooked litter
+check "a hook that leaves a file in the clone fails the proof" "1" "$?"
+check "and the failure names the file, as left by the hooks" "1 1" \
+  "$(grep -cx 'left-by-a-hook\.txt' "$d/litter.log") $(grep -c '^std-home-proof: ran the hooks a commit runs over every file in a fresh clone, and they left this untracked or ignored' "$d/litter.log")"
+rm "$d/litter"
+: >"$d/home"
+hooked home
+check "a hook that writes into the home fails the proof, naming what it wrote" "1 1" "$? $(grep -cx '\./\.hook-tool' "$d/home.log")"
+rm "$d/home"
+: >"$d/fails"
+hooked fails
+check "a hook that fails fails the proof, with the hook's own output" "1 1" "$? $(grep -c 'hook: the fixture hook refused' "$d/fails.log")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

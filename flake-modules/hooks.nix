@@ -2,9 +2,10 @@
   pkgs,
   lib,
   ruffConfigArg,
+  hookTool,
 }:
 let
-  homeProof = import ./home-proof.nix { inherit pkgs; };
+  homeProof = import ./home-proof.nix { inherit pkgs hookTool; };
   hooksCurrent = import ./hooks-current.nix { inherit pkgs; };
 in
 {
