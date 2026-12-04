@@ -4468,6 +4468,19 @@ check "and its first lines say it builds one at a time on one core" "1" "$(head 
 at_width BUILD_WIDTH=wide
 check "any other width is a usage error in one line, and nothing is built" "2 1 0" "$RC $(wc -l <"$d/err") $(wc -c <"$d/args")"
 
+echo "Test 80: a download the cache stops serving from the offset it was resumed at is a transient fault"
+d="$WORK/t80"
+mkdir -p "$d"
+: >"$d/out.env"
+cat >"$d/build.log" <<'LOG'
+warning: unable to download 'https://cache.nixos.org/nar/0lcr2gaszbw9b56hag8vn8hs0pnpr1bda6x6d4cjsynf46hlxvi8.nar.zst': HTTP error 200 (curl error: Failed sending data to the peer); retrying from offset 84919091 in 95 ms
+error: unable to download 'https://cache.nixos.org/nar/0lcr2gaszbw9b56hag8vn8hs0pnpr1bda6x6d4cjsynf46hlxvi8.nar.zst': HTTP error 416
+LOG
+(GITHUB_OUTPUT="$d/out.env" bash "$CLASSIFY" "$d/build.log" build-error >"$d/clog" 2>&1)
+check "a range the server refuses after a resumed download is transient-infra" "transient-infra" "$(get "$d" class)"
+check "and its evidence is the refused download" \
+  "error: unable to download 'https://cache.nixos.org/nar/0lcr2gaszbw9b56hag8vn8hs0pnpr1bda6x6d4cjsynf46hlxvi8.nar.zst': HTTP error 416" "$(get "$d" evidence)"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

@@ -77,7 +77,7 @@ if [ -n "$not_found" ]; then
   class=source-not-found
   evidence=$(printf '%s' "$not_found" | sed 's/^[[:space:]]*//' | cut -c1-300)
 fi
-match transient-infra -iE "couldn.t resolve host|could not resolve host|temporary failure in name resolution|connection reset by peer|status code: (403|429|5[0-9][0-9])|http error (429|5[0-9][0-9])|returned error: (429|5[0-9][0-9])|curl: \((6|7|28|35|52|56)\)|unable to download '[^']+': .*\((6|7|28|35|52|56)\)$|operation timed out|timeout was reached|service unavailable"
+match transient-infra -iE "couldn.t resolve host|could not resolve host|temporary failure in name resolution|connection reset by peer|status code: (403|429|5[0-9][0-9])|http error (416|429|5[0-9][0-9])|returned error: (429|5[0-9][0-9])|curl: \((6|7|28|35|52|56)\)|unable to download '[^']+': .*\((6|7|28|35|52|56)\)$|operation timed out|timeout was reached|service unavailable"
 match transient-infra -E "unable to download '[^']*crates\.io[^']*': HTTP error (403|429)"
 if line=$(grep -A3 -E "trying https://([a-z0-9-]+\.)*crates\.io/" -- "$NET" | grep -m1 -E 'returned error: (403|429)'); then
   class=transient-infra
