@@ -4859,11 +4859,11 @@ read -r pass fail <"$d/counts.result"
 echo "Test 87: a dev shell entered in a git worktree installs that worktree's hooks in its own hooks folder, prints no error, and leaves the main checkout's hooks alone"
 d="$WORK/t87"
 mkdir -p "$d/main" "$d/run" "$d/tmp"
-hooked_consumer() { # hooked_consumer <dir> <trim-trailing-whitespace excludes, as Nix strings>
+hooked_consumer() { # hooked_consumer <dir> <trim-trailing-whitespace excludes, as Nix strings> <standard tree>
   cat >"$1/flake.nix" <<NIX
 {
   inputs = {
-    std.url = "git+file://$standard_root?shallow=1";
+    std.url = "git+file://$3?shallow=1";
     nixpkgs.follows = "std/nixpkgs";
     flake-parts.follows = "std/flake-parts";
     git-hooks.follows = "std/git-hooks";
@@ -4883,7 +4883,7 @@ NIX
 enter() { # enter <checkout> <log>
   (cd "$1" && TMPDIR="$d/tmp" XDG_RUNTIME_DIR="$d/run" nix develop -c true) >"$2" 2>&1
 }
-hooked_consumer "$d/main" '"^LICENSE$"'
+hooked_consumer "$d/main" '"^LICENSE$"' "$standard_root"
 printf '.devshell/\n.pre-commit-config.yaml\n' >"$d/main/.gitignore"
 (cd "$d/main" && git init -q -b main && git config user.name t && git config user.email t@localhost &&
   git add -A && git commit -q -m fixture) >"$d/setup.log" 2>&1
@@ -4905,16 +4905,25 @@ check "and the main checkout still runs its own" "$d/main/.git/hooks" "$(git -C 
 
 echo "Test 88: a hook run from a checkout whose installed hook config is not the one its tree declares refuses before any other hook runs, names the refresh, and rewrites nothing"
 d="$WORK/t88"
-mkdir -p "$d/main" "$d/run" "$d/tmp"
-hooked_consumer "$d/main" '"^LICENSE$"'
+mkdir -p "$d/main" "$d/run" "$d/tmp" "$d/std"
+shown_if_failed() { # shown_if_failed <status> <log> <what>
+  [ "$1" -eq 0 ] || tail -n 40 "$2" | sed "s/^/    $3: /"
+}
+(cd "$standard_root" && git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$d/std" &&
+  cd "$d/std" && git init -q && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m standard) >"$d/setup.log" 2>&1
+check "the standard is copied into a clean commit, as a CI checkout is" "0" "$?"
+hooked_consumer "$d/main" '"^LICENSE$"' "$d/std"
 printf '.devshell/\n.pre-commit-config.yaml\n' >"$d/main/.gitignore"
 (cd "$d/main" && git init -q -b main && git config user.name t && git config user.email t@localhost &&
-  git add -A && git commit -q -m fixture) >"$d/setup.log" 2>&1
+  git add -A && git commit -q -m fixture) >>"$d/setup.log" 2>&1
 check "the fixture consumer is committed" "0" "$?"
 enter "$d/main" "$d/main.log"
-check "its dev shell installs the hooks of the config it declares" "0" "$?"
+rc=$?
+check "its dev shell installs the hooks of the config it declares" "0" "$rc"
+shown_if_failed "$rc" "$d/main.log" enter
+check "and, the standard being clean, writes the consumer's lock file as a CI run does" "yes" "$([ -e "$d/main/flake.lock" ] && echo yes || echo no)"
 git clone -q "$d/main" "$d/other" >>"$d/setup.log" 2>&1
-hooked_consumer "$d/other" '"^LICENSE$" "\\.patch$"'
+hooked_consumer "$d/other" '"^LICENSE$" "\\.patch$"' "$d/std"
 (cd "$d/other" && git -c user.name=t -c user.email=t@localhost commit -qam 'exclude patches' &&
   git -C "$d/main" pull -q --ff-only "$d/other" main) >>"$d/setup.log" 2>&1
 check "another clone moves the declared config on, and the checkout takes it without entering its dev shell" "1" "$(grep -c 'patch' "$d/main/flake.nix")"
@@ -4927,9 +4936,19 @@ check "on one line that names the refresh" "1" "$(grep -c 'std-hooks-current: .*
 check "before any other hook runs" "0" "$(grep -c 'trim-trailing-whitespace' "$d/stale.log")"
 check "and the patch keeps its trailing space" "context line " "$(cat "$d/main/x.patch")"
 enter "$d/main" "$d/refresh.log"
+rc=$?
+check "the dev shell refreshes the hooks" "0" "$rc"
+shown_if_failed "$rc" "$d/refresh.log" enter
 commit "$d/fresh.log"
-check "once the dev shell refreshed the hooks, the same commit passes" "0" "$?"
-check "and the config it declares leaves the patch as it was" "context line " "$(git -C "$d/main" show HEAD:x.patch)"
+rc=$?
+check "then the same commit passes" "0" "$rc"
+shown_if_failed "$rc" "$d/fresh.log" commit
+if [ "$rc" -eq 0 ]; then
+  committed=$(git -C "$d/main" show HEAD:x.patch)
+else
+  committed="no commit was made"
+fi
+check "and the config it declares leaves the patch as it was" "context line " "$committed"
 
 echo
 echo "------------------------------------------"
