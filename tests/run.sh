@@ -4720,6 +4720,53 @@ if command -v nix >/dev/null 2>&1; then
   check "and says so" "1" "$(grep -c '^follow-the-standard: moved' "$d/out")"
 fi
 
+echo "Test 85: a consumer that builds nothing for this host has the standard's formatter and its dev shell with the consumer's own hooks here, and its packages and checks stay on its own systems"
+d="$WORK/t85"
+mkdir -p "$d/consumer" "$d/run" "$d/tmp"
+sys=$(nix eval --impure --raw --expr 'builtins.currentSystem')
+supported=$(nix eval --json "$standard_root#formatter" --apply 'builtins.attrNames' 2>"$d/supported.log")
+other=$(nix eval --raw "$standard_root#formatter" --apply "f: builtins.head (builtins.filter (s: s != \"$sys\") (builtins.attrNames f))" 2>>"$d/supported.log")
+cat >"$d/consumer/flake.nix" <<NIX
+{
+  inputs = {
+    std.url = "git+file://$standard_root?shallow=1";
+    nixpkgs.follows = "std/nixpkgs";
+    flake-parts.follows = "std/flake-parts";
+    git-hooks.follows = "std/git-hooks";
+  };
+  outputs =
+    inputs:
+    inputs.flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = [ "$other" ];
+      imports = [ inputs.std.flakeModules.base ];
+      perSystem =
+        { pkgs, ... }:
+        {
+          packages.default = pkgs.runCommand "never-built" { } "exit 1";
+          pre-commit.settings.hooks.trim-trailing-whitespace.excludes = [ "^fixture-own-exclude$" ];
+        };
+    };
+}
+NIX
+(cd "$d/consumer" && git init -q && git add -A &&
+  git -c user.name=t -c user.email=t@localhost commit -q -m fixture) >"$d/setup.log" 2>&1
+check "the fixture consumer declares only the other system" "0" "$?"
+names() {
+  nix eval --json "$d/consumer#$1" --apply 'builtins.attrNames' 2>>"$d/eval.log"
+}
+check "its packages stay on the one system it declares" "[\"$other\"]" "$(names packages)"
+check "and so do its checks" "[\"$other\"]" "$(names checks)"
+check "the formatter is there on every system the standard supports" "$supported" "$(names formatter)"
+check "and so is the dev shell, which on this host is the standard's default alone" '["default"]' "$(names "devShells.$sys")"
+(cd "$d/consumer" && TMPDIR="$d/tmp" nix fmt) >"$d/fmt.log" 2>&1
+check "nix fmt runs on this host" "0" "$?"
+(cd "$d/consumer" && TMPDIR="$d/tmp" XDG_RUNTIME_DIR="$d/run" nix develop -c true) >"$d/develop.log" 2>&1
+check "the dev shell enters on this host" "0" "$?"
+check "and installs the hooks the consumer declares, its own exclude included" "1" "$(grep -c 'fixture-own-exclude' "$d/consumer/.pre-commit-config.yaml")"
+check "and the hook it installs runs a live program and that config" "" "$(bash "$standard_root/scripts/hook-live.sh" "$d/consumer")"
+(cd "$d/consumer" && TMPDIR="$d/tmp" nix flake check) >"$d/check.log" 2>&1
+check "nix flake check on this host builds none of the consumer's packages" "0" "$?"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

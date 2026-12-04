@@ -214,16 +214,14 @@ hook_live() {
 }
 
 # The hook set is a function of the standard the consumer pins, so a pin bump
-# installs the hooks of the tag being adopted. A consumer that declares no
-# output for this host has no dev shell here; its hook set is then built for
-# the host from that same pinned standard.
+# installs the hooks of the tag being adopted.
 refresh_hook() {
   local dir="$1"
   [ -L "$dir/.pre-commit-config.yaml" ] && unlink "$dir/.pre-commit-config.yaml"
-  (cd "$dir" && nix develop --command true) >>"$steplog" 2>&1 ||
-    (cd "$dir" && nix develop --impure --expr \
-      "import $RELEASE_TREE/flake-modules/host-hooks.nix { consumer = $dir; system = builtins.currentSystem; }" \
-      --command true) >>"$steplog" 2>&1
+  if ! (cd "$dir" && nix develop --command true) >>"$steplog" 2>&1; then
+    printf '  the dev shell did not enter; log: %s\n' "$steplog"
+    return 1
+  fi
   hook_live "$dir"
 }
 

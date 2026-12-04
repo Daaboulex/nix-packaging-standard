@@ -18,6 +18,7 @@
   inputs,
   lib,
   config,
+  withSystem,
   ...
 }:
 let
@@ -26,6 +27,12 @@ let
       "x86_64-linux"
     else
       builtins.head config.systems;
+  devShell =
+    pkgs: config:
+    (import ../lib.nix).mkDevShell { inherit pkgs config; } {
+      packages = [ pkgs.nil ];
+    };
+  buildsNothing = lib.subtractLists config.systems (import ../systems.nix);
 in
 {
   imports = [
@@ -33,6 +40,13 @@ in
     (import ./detect.nix lintSystem)
     (import ./option-reference.nix lintSystem)
   ];
+
+  flake.formatter = lib.genAttrs buildsNothing (
+    system: withSystem system ({ config, ... }: config.formatter)
+  );
+  flake.devShells = lib.genAttrs buildsNothing (
+    system: withSystem system ({ config, pkgs, ... }: { default = devShell pkgs config; })
+  );
 
   perSystem =
     {
@@ -168,9 +182,7 @@ in
       # BEFORE the hook install: inputsFrom would run git-hooks first and
       # the hook tool would write its cache into the home. Custom shells
       # are composed by the same mkDevShell.
-      devShells.default = (import ../lib.nix).mkDevShell { inherit pkgs config; } {
-        packages = [ pkgs.nil ];
-      };
+      devShells.default = devShell pkgs config;
 
       checks = (lib.mapAttrs' (n: v: lib.nameValuePair "package-${n}" v) buildable) // {
         std-conformance =

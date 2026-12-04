@@ -13,10 +13,7 @@
   outputs =
     inputs@{ flake-parts, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = [
-        "x86_64-linux"
-        "aarch64-linux"
-      ];
+      systems = import ./systems.nix;
 
       # The shared contract consumed by every packaging repo via
       #   imports = [ inputs.std.flakeModules.base ];
@@ -1299,7 +1296,7 @@
 
           # A consumer with no output for the rolling host cannot be built there.
           # The roll must still verify it (every declared system evaluates) and
-          # still run its gate (the hook set built for the host), and never
+          # still run its gate (the dev shell base gives every host), and never
           # push it silently unverified.
           checks.std-fleet-roll-verifies-a-foreign-flake =
             pkgs.runCommand "std-fleet-roll-verifies-a-foreign-flake" { roll = ./scripts/fleet-roll.sh; }
@@ -1308,8 +1305,6 @@
                   || { echo "fleet-roll never asks whether the host has an output for the flake, so a foreign flake either fails the roll or, worse, is pushed on a skipped build"; exit 1; }
                 grep -q 'bash "\$STD/evaluate-every-system.sh"' "$roll" \
                   || { echo "a foreign flake is not verified by the standard's evaluation of every system it declares, the one that forbids import from derivation"; exit 1; }
-                grep -q 'host-hooks.nix' "$roll" \
-                  || { echo "ensure_hook has no fallback for a flake with no dev shell on this host, so the commit would run no gate"; exit 1; }
                 grep -q 'the build is CI' "$roll" \
                   || { echo "the adoption commit of a foreign flake does not say that the build is left to CI"; exit 1; }
                 touch "$out"
