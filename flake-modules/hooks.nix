@@ -5,8 +5,22 @@
 }:
 let
   homeProof = import ./home-proof.nix { inherit pkgs; };
+  hooksCurrent = import ./hooks-current.nix { inherit pkgs; };
 in
 {
+  std-hooks-current = {
+    enable = true;
+    name = "std-hooks-current";
+    entry = "${hooksCurrent}/bin/std-hooks-current";
+    language = "system";
+    pass_filenames = false;
+    always_run = true;
+    fail_fast = true;
+    stages = [
+      "pre-commit"
+      "pre-push"
+    ];
+  };
   nixfmt = {
     enable = true;
     package = pkgs.nixfmt;

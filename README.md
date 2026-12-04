@@ -295,9 +295,9 @@ The hooks `base` installs, rendered from `flake-modules/hooks.nix`:
 <!-- BEGIN generated:hooks -->
 | When | Hooks |
 |---|---|
-| at the commit | `actionlint`, `check-added-large-files`, `check-assistant-files`, `check-merge-conflicts`, `check-no-errands`, `check-readme-sections`, `check-shell-pipelines`, `deadnix`, `end-of-file-fixer`, `lychee`, `mixed-line-endings`, `nixfmt`, `ripsecrets`, `ruff`, `ruff-format`, `rumdl`, `shfmt`, `statix`, `taplo`, `trim-trailing-whitespace`, `typos` |
+| at the commit | `actionlint`, `check-added-large-files`, `check-assistant-files`, `check-merge-conflicts`, `check-no-errands`, `check-readme-sections`, `check-shell-pipelines`, `deadnix`, `end-of-file-fixer`, `lychee`, `mixed-line-endings`, `nixfmt`, `ripsecrets`, `ruff`, `ruff-format`, `rumdl`, `shfmt`, `statix`, `std-hooks-current`, `taplo`, `trim-trailing-whitespace`, `typos` |
 | on the commit message | `check-commit-message` |
-| at the push | `check-pushed-commits`, `std-home-proof` |
+| at the push | `check-pushed-commits`, `std-home-proof`, `std-hooks-current` |
 <!-- END generated:hooks -->
 
 ## `lib`
@@ -317,7 +317,7 @@ without building the closure — eval-only and cheap, even in CI.
 | `steamCompatTool (pkgs: { attribute, brand, homepage, description, license, sources, majorPattern, buildOf, assetUrl?, variantsOf, tokens, fetch? })` | Prebuilt Steam compatibility tools (GE-Proton, Proton-CachyOS, UMU-Proton). Takes the tool's facts as a function of the nixpkgs they are built against and returns `overlay`, the flake's `overlays.default`, written from `prev` because the helper decides its attribute names from the pkgs it is given, and `forPkgs pkgs`: the host's tool attributes with their channel passthrus and the x86_64 payload, every channel of every variant a two-output derivation with a stable vdf key and a display name in the fleet's format, plus `checks.compat-tool-shape`, which builds every pin, and `checks.overlay-applies`, which proves the overlay yields the flake's own derivations. See "Steam compatibility tools" below. |
 | `patchAssertions` (a shell string, not a function) | Any `postPatch` that rewrites upstream source with `sed`/`awk` rather than `substituteInPlace --replace-fail`. Prepend it, then assert after every edit with `landed` / `gone` / `present` / `exactly_one` / `landed_soft`. Without it a renamed upstream anchor makes the edit apply to nothing and the package still builds green. See "Patching upstream source" below. |
 | `devStateHook` (a shell string) | The exports that keep every tool's cache and home under the project's `.devshell/`; `base` wires it into the default shell. See "Self-contained dev state" below. |
-| `mkDevShell { pkgs, config } args` | A custom dev shell that cannot get the pin order wrong: the pins, then the removal of hook wrappers another hook tool generated, then the hook install, then the caller's own hook. |
+| `mkDevShell { pkgs, config } args` | A custom dev shell that cannot get the pin order wrong: the pins, then a hooks folder of its own for a git worktree, then the removal of hook wrappers another hook tool generated, then the hook install, then the caller's own hook; `hookConfig` names the hook config it installs. |
 | `releaseUrl` (a string) | The one `inputs.std.url` every consumer declares; `std-follows-release`, `scripts/release.sh` and `scripts/fleet-roll.sh` all read it here. |
 | `failOpenPatterns` (a list) | The one-line shell shapes `std-no-fail-open` refuses, each with its bad and good example; the standard's own check proves each pattern matches only the bad form. |
 | `failOpenScan { lib, src } pattern` | The shell text that searches a source tree for one of those patterns, used by `std-no-fail-open`. It fails when the tree cannot be read, and a line marked `std:fail-open-ok: <reason>` is exempt. |
@@ -911,6 +911,21 @@ removes the checkout's link to the generated config: git-hooks installs
 nothing while that link already names the current config, and that is how a
 checkout finds it after another checkout of the same clone, on the other
 tool's lock, installed its own hooks into the hooks they share.
+
+In a git worktree it first gives that worktree a hooks folder of its own
+(`extensions.worktreeConfig` and a `core.hooksPath` for that worktree alone).
+The git-hooks.nix installer otherwise writes the hooks every worktree shares and
+records them under a path relative to the main checkout, which in a worktree,
+where `.git` is a file, names no folder.
+
+The hook config is a snapshot taken when the dev shell is entered, so a checkout
+whose tree has since moved on would run the old one. `std-hooks-current` runs
+before every other hook at the commit and at the push, evaluates the config the
+tree declares (`devShells.<system>.default.hookConfig`, which `mkDevShell` sets)
+and refuses on one line naming the refresh when the checkout runs another one,
+so a stale hook never rewrites a file. Inside a Nix build, such as the
+`pre-commit` check, it passes: the config there is evaluated from the tree it
+checks.
 
 ## Packaged apps keep their state out of the home root
 
