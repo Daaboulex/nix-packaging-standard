@@ -2834,6 +2834,10 @@ d="$WORK/t43"
 mkdir -p "$d/bin"
 cat >"$d/bin/nix" <<'STUB'
 #!/bin/sh
+if [ "$1" = eval ]; then
+  printf '%s\n' "${STUB_CHECK_SYSTEMS:-[\"x86_64-linux\",\"i686-linux\",\"x86_64-linux\"]}"
+  exit 0
+fi
 printf '%s\n' "$*" >"$NIX_ARGS"
 STUB
 chmod +x "$d/bin/nix"
@@ -2850,6 +2854,9 @@ check "less memory than one worker needs still evaluates on one" "1" "$(workers)
 check "each worker restarts at its stated size" "1" "$(grep -c -- '--eval-max-memory-size 4096' "$d/args")"
 check "one build task per core" "1" "$(grep -c -- "-j $cores " "$d/args")"
 check "the checks of the system it is given are built" "1" "$(grep -c -- '--flake .#checks.x86_64-linux$' "$d/args")"
+check "a check built for another system than the runner's, a 32-bit one, is built too, not dropped" "1" "$(grep -c -- '--systems i686-linux x86_64-linux ' "$d/args")"
+STUB_CHECK_SYSTEMS='[]' sized $((5 * 1024 * 1024))
+check "with no checks the runner's own system is still named" "1" "$(grep -c -- '--systems x86_64-linux ' "$d/args")"
 sized $((12 * 1024 * 1024))
 check "a worker per 6 GiB available" "$((cores < 2 ? cores : 2))" "$(workers)"
 sized $((1024 * 1024 * 1024))

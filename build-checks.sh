@@ -60,6 +60,10 @@ processor=$(awk -F'[[:space:]]*:[[:space:]]*' '
 
 echo "build-checks: runner $processor, $cores core(s), $((available_kib / 1024)) MiB available${ImageVersion:+, image ${ImageOS:-} $ImageVersion}"
 echo "build-checks: $workers evaluation worker(s) for $((available_kib / 1024)) MiB available, $tasks build task(s) for $cores core(s)$narrowed"
+# why: nix-fast-build drops a check built for any system but the runner's own, such as a 32-bit one, and says nothing
+built_for=$(nix eval --json ".#checks.$system" --apply 'checks: map (check: check.system) (builtins.attrValues checks)' |
+  jq -r --arg own "$system" '. + [$own] | unique | join(" ")')
+echo "build-checks: the checks build for $built_for"
 exec nix run --inputs-from . nixpkgs#nix-fast-build -- \
   -j "$tasks" --eval-workers "$workers" --eval-max-memory-size "$EVAL_MAX_MEMORY_MIB" \
-  --skip-cached --no-nom --flake ".#checks.$system"
+  --systems "$built_for" --skip-cached --no-nom --flake ".#checks.$system"
