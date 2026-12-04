@@ -371,8 +371,8 @@ for repo in "${TARGETS[@]}"; do
     continue
   fi
 
-  if ! (cd "$dir" && bash "$RELEASE_TREE/write-option-reference.sh") >>"$steplog" 2>&1; then
-    fail_repo "$repo" "docs/OPTIONS.md could not be rewritten from the modules, so the adopted check would refuse it: $(tail -1 "$steplog")  log: $steplog"
+  if ! (cd "$dir" && bash "$RELEASE_TREE/follow-the-standard.sh") >>"$steplog" 2>&1; then
+    fail_repo "$repo" "the files the repo derives from the standard, its own workflows' action pins and docs/OPTIONS.md, could not be rewritten, so the adopted checks would refuse them: $(tail -1 "$steplog")  log: $steplog"
     restore "$dir"
     continue
   fi

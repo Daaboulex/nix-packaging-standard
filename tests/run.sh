@@ -4702,6 +4702,24 @@ check "a standard that pins one action at two commits is refused and named" "1 1
 (cd "$d/repo" && bash "$standard_root/move-action-pins.sh" "$d/nowhere" >"$d/out4" 2>&1)
 check "a standard tree with no workflows is refused" "1" "$?"
 
+echo "Test 100: a lock refresh, a roll and a release's fleet check rewrite the same files a repo derives from the standard"
+check "after-lock-update follows the standard through the one script" "1" "$(grep -cF "bash \"\$here/follow-the-standard.sh\")" "$standard_root/after-lock-update.sh")"
+check "fleet-roll follows the standard through the one script" "1" "$(grep -cF "bash \"\$RELEASE_TREE/follow-the-standard.sh\"" "$standard_root/scripts/fleet-roll.sh")"
+check "release.sh's fleet check follows the standard through the one script, against the candidate" "1" "$(grep -cF "bash \"\$work/std/follow-the-standard.sh\" --override-input std" "$standard_root/scripts/release.sh")"
+check "nothing calls the two parts on its own any more" "0 0" \
+  "$(cat "$standard_root/after-lock-update.sh" "$standard_root/scripts/fleet-roll.sh" "$standard_root/scripts/release.sh" | grep -c 'move-action-pins.sh') $(cat "$standard_root/after-lock-update.sh" "$standard_root/scripts/fleet-roll.sh" "$standard_root/scripts/release.sh" | grep -c 'write-option-reference.sh')"
+d="$WORK/t100"
+mkdir -p "$d/repo/.github/workflows"
+printf '      - uses: DeterminateSystems/determinate-nix-action@16f94ba7aae399b9f9077c254b6719ec6de7e3e3 # v3.24.2\n' >"$d/repo/.github/workflows/own.yml"
+printf '{ outputs = _: { }; }\n' >"$d/repo/flake.nix"
+(cd "$d/repo" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm fixture)
+if command -v nix >/dev/null 2>&1; then
+  (cd "$d/repo" && bash "$standard_root/follow-the-standard.sh" >"$d/out" 2>&1)
+  check "following the standard succeeds in a repo with no option reference" "0" "$?"
+  check "and moves the stale pin of its own workflow" "1" "$(grep -c 'determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3' "$d/repo/.github/workflows/own.yml")"
+  check "and says so" "1" "$(grep -c '^follow-the-standard: moved' "$d/out")"
+fi
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

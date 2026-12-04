@@ -22,17 +22,10 @@ true)
   ;;
 esac
 
-moved=$(bash "$here/move-action-pins.sh" "$here")
-if [ -n "$moved" ]; then
-  echo "after-lock-update: moved the action pins of this repository's own workflows to the standard's:"
-  printf '%s\n' "$moved"
-  ran=1
-fi
-
-written=$(bash "$here/write-option-reference.sh")
-printf '%s\n' "$written"
-case "$written" in
-*"docs/OPTIONS.md written"*) ran=1 ;;
+followed=$(bash "$here/follow-the-standard.sh")
+printf '%s\n' "$followed"
+case "$followed" in
+*"docs/OPTIONS.md written"* | *"follow-the-standard: moved"*) ran=1 ;;
 esac
 
 [ "$ran" = 1 ] || exit 0
