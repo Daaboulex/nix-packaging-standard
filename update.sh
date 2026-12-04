@@ -533,6 +533,14 @@ fetch_latest() {
   return 1
 }
 
+# why: GitHub answers an anonymous caller from the address runners share, and the run's token lifts that limit
+# shellcheck disable=SC2329  # fetch_latest calls it through eval
+github_api() {
+  local auth=()
+  [ -z "${GH_TOKEN:-}" ] || auth=(-H "Authorization: Bearer $GH_TOKEN")
+  curl -sSfL "${auth[@]}" "$1"
+}
+
 # fetch_paged_match <api-url-with-per_page> <jq-selector> — page through a
 # GitHub list endpoint until <jq-selector> (given $f = tagFilter) yields a
 # value. A repo publishing several tag namespaces can push the tracked one far
@@ -550,7 +558,7 @@ fetch_paged_match() {
   PAGED_MATCH=""
   PAGED_BODY=""
   while [ "$page" -le "$TAG_PAGE_LIMIT" ]; do
-    body=$(fetch_latest "curl -sfL '$url&page=$page'") || return 2
+    body=$(fetch_latest "github_api '$url&page=$page'") || return 2
     PAGED_BODY="$body"
     PAGED_MATCH=$(echo "$body" | jq -r --arg f "$TAG_FILTER" "$selector")
     [ -n "$PAGED_MATCH" ] && return 0
@@ -619,7 +627,7 @@ github-commit)
   OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
   REPO=$(echo "$CONFIG" | jq -r '.upstream.repo')
   BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
-  LATEST_COMMIT=$(fetch_latest "curl -sfL 'https://api.github.com/repos/$OWNER/$REPO/commits/$BRANCH' | jq -r '.sha'") || {
+  LATEST_COMMIT=$(fetch_latest "github_api 'https://api.github.com/repos/$OWNER/$REPO/commits/$BRANCH' | jq -r '.sha'") || {
     warn "Failed to fetch commits from $OWNER/$REPO"
     output "updated" "false"
     exit 2
@@ -633,7 +641,7 @@ gitlab-tag)
   HOST=$(echo "$CONFIG" | jq -r '.upstream.host // "gitlab.com"')
   PROJECT=$(echo "$CONFIG" | jq -r '.upstream.project')
   ENCODED="${PROJECT//\//%2F}"
-  LATEST_TAG=$(fetch_latest "curl -sfL 'https://$HOST/api/v4/projects/$ENCODED/repository/tags?per_page=1' | jq -r '.[0].name'") || {
+  LATEST_TAG=$(fetch_latest "curl -sSfL 'https://$HOST/api/v4/projects/$ENCODED/repository/tags?per_page=1' | jq -r '.[0].name'") || {
     warn "Failed to fetch tags from $PROJECT"
     output "updated" "false"
     exit 2
@@ -647,7 +655,7 @@ gitlab-commit)
   PROJECT=$(echo "$CONFIG" | jq -r '.upstream.project')
   ENCODED="${PROJECT//\//%2F}"
   BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
-  LATEST_COMMIT=$(fetch_latest "curl -sfL 'https://$HOST/api/v4/projects/$ENCODED/repository/branches/$BRANCH' | jq -r '.commit.id'") || {
+  LATEST_COMMIT=$(fetch_latest "curl -sSfL 'https://$HOST/api/v4/projects/$ENCODED/repository/branches/$BRANCH' | jq -r '.commit.id'") || {
     warn "Failed to fetch from GitLab $PROJECT"
     output "updated" "false"
     exit 2
@@ -662,7 +670,7 @@ gitea-commit)
   OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
   REPO=$(echo "$CONFIG" | jq -r '.upstream.repo')
   BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
-  LATEST_COMMIT=$(fetch_latest "curl -sfL 'https://$HOST/api/v1/repos/$OWNER/$REPO/branches/$BRANCH' | jq -r '.commit.id'") || {
+  LATEST_COMMIT=$(fetch_latest "curl -sSfL 'https://$HOST/api/v1/repos/$OWNER/$REPO/branches/$BRANCH' | jq -r '.commit.id'") || {
     warn "Failed to fetch from Gitea $HOST/$OWNER/$REPO"
     output "updated" "false"
     exit 2
@@ -714,7 +722,7 @@ if [ "$TRACK_ONLY" = "true" ]; then
   output "new_version" "${NEW_REF:0:7}"
   if [ "${CURRENT_VERSION:0:7}" = "${NEW_REF:0:7}" ] || [ "$CURRENT_VERSION" = "$NEW_REF" ]; then
     if [ -n "$LEDGER" ]; then
-      TREE=$(fetch_latest "curl -sfL 'https://api.github.com/repos/$OWNER/$REPO/git/trees/$NEW_REF?recursive=1'") || {
+      TREE=$(fetch_latest "github_api 'https://api.github.com/repos/$OWNER/$REPO/git/trees/$NEW_REF?recursive=1'") || {
         warn "Failed to fetch the tree of $OWNER/$REPO at $NEW_REF"
         output "updated" "false"
         exit 2
@@ -743,7 +751,7 @@ if [ "$TRACK_ONLY" = "true" ]; then
     exit 0
   fi
   if [ -n "$LEDGER" ]; then
-    COMPARE=$(fetch_latest "curl -sfL 'https://api.github.com/repos/$OWNER/$REPO/compare/$CURRENT_VERSION...$NEW_REF'") || {
+    COMPARE=$(fetch_latest "github_api 'https://api.github.com/repos/$OWNER/$REPO/compare/$CURRENT_VERSION...$NEW_REF'") || {
       warn "Failed to compare $CURRENT_VERSION with $NEW_REF in $OWNER/$REPO"
       output "updated" "false"
       exit 2

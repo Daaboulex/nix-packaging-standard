@@ -91,6 +91,8 @@ jobs:
       - name: Run the updater, retrying only a transient fetch failure
         id: update
         if: steps.cadence.outputs.run == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set +e
           if [ "$(jq -r '.upstream.type' .github/update.json)" = custom ]; then
