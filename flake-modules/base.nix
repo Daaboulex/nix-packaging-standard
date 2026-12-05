@@ -398,12 +398,17 @@ in
                 lib.filter (lib.hasSuffix ".nix") (builtins.attrNames (builtins.readDir (src + "/overlays")))
               );
               unit = name: [ "overlays/${name}" ] ++ (import (src + "/overlays/${name}")).meta.owns or [ ];
+              dated = name: (import (src + "/overlays/${name}")).meta ? added;
             in
             pkgs.runCommand "std-temporary-fixes" { } ''
               cd ${src}
               bad=0
               ${lib.concatMapStrings (name: ''
                 find . -type f -printf '%P\0' | bash ${../scripts/check-fix-unit.sh} ${lib.escapeShellArgs (unit name)} || bad=1
+                ${lib.optionalString (dated name) ''
+                  echo "overlays/${name}: meta.added is not read any more: a fix's age is the date git first records the file; delete the field"
+                  bad=1
+                ''}
               '') fixes}
               [ "$bad" = 0 ] || exit 1
               touch "$out"

@@ -10,7 +10,7 @@ set -uo pipefail
 # retires it:
 #
 #   {
-#     meta = { reason = "..."; added = "YYYY-MM-DD"; upstream = "..."; };
+#     meta = { reason = "..."; upstream = "..."; };
 #     dropWhen = pkgs: <bool>;             # true => healed, delete me
 #     # ...or, when the breakage is invisible to eval:
 #     dropWhenBuilds = pkgs: <derivation>; # builds => healed, delete me
@@ -96,14 +96,14 @@ for f in "${files[@]}"; do
   name=$(basename "$f" .nix)
   # Shape check first — a malformed fix is a hard error, never skipped.
   if ! nix eval --json --impure --expr \
-    "let v = import ./${f}; in { reason = v.meta.reason; added = v.meta.added; owns = v.meta.owns or [ ]; hasDrop = v ? dropWhen; hasBuildDrop = v ? dropWhenBuilds; hasOverlay = v ? overlay; }" \
+    "let v = import ./${f}; in { reason = v.meta.reason; owns = v.meta.owns or [ ]; hasDrop = v ? dropWhen; hasBuildDrop = v ? dropWhenBuilds; hasOverlay = v ? overlay; }" \
     >"$scratch/meta.json" 2>"$scratch/meta.err"; then
-    err "overlays/${name}.nix: malformed — needs meta.reason, meta.added, overlay, and exactly one of dropWhen / dropWhenBuilds ($(tail -1 "$scratch/meta.err"))"
+    err "overlays/${name}.nix: malformed — needs meta.reason, overlay, and exactly one of dropWhen / dropWhenBuilds ($(tail -1 "$scratch/meta.err"))"
     exit 1
   fi
-  if ! jq -e '(.hasDrop != .hasBuildDrop) and .hasOverlay and (.reason | type == "string" and length > 0) and (.added | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and (.owns | type == "array" and all(type == "string"))' \
+  if ! jq -e '(.hasDrop != .hasBuildDrop) and .hasOverlay and (.reason | type == "string" and length > 0) and (.owns | type == "array" and all(type == "string"))' \
     "$scratch/meta.json" >/dev/null; then
-    err "overlays/${name}.nix: meta.reason must be a nonempty string, meta.added a YYYY-MM-DD date, meta.owns when set a list of repository paths, overlay must exist, and EXACTLY ONE of dropWhen / dropWhenBuilds must be set"
+    err "overlays/${name}.nix: meta.reason must be a nonempty string, meta.owns when set a list of repository paths, overlay must exist, and EXACTLY ONE of dropWhen / dropWhenBuilds must be set"
     exit 1
   fi
   owned=()

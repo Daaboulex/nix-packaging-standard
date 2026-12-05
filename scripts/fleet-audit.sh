@@ -503,14 +503,17 @@ if [ "$DO_LOCAL" -eq 1 ]; then
       for f in "${ovfiles[@]}"; do
         name="$(basename "$f" .nix)"
         m="$(nix eval --json --impure --expr \
-          "let v = import $f; in { r = v.meta.reason; a = v.meta.added; w = v.meta.owns or [ ]; d = v ? dropWhen; b = v ? dropWhenBuilds; o = v ? overlay; }" \
+          "let v = import $f; in { r = v.meta.reason; w = v.meta.owns or [ ]; d = v ? dropWhen; b = v ? dropWhenBuilds; o = v ? overlay; dated = v.meta ? added; }" \
           2>/dev/null)" || {
-          red "$repo: overlays/$name.nix malformed (needs meta.reason, meta.added, overlay, and one of dropWhen/dropWhenBuilds)"
+          red "$repo: overlays/$name.nix malformed (needs meta.reason, overlay, and one of dropWhen/dropWhenBuilds)"
           continue
         }
-        if ! jq -e '(.d != .b) and .o and (.r | type == "string" and length > 0) and (.a | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and (.w | type == "array" and all(type == "string"))' <<<"$m" >/dev/null; then
+        if ! jq -e '(.d != .b) and .o and (.r | type == "string" and length > 0) and (.w | type == "array" and all(type == "string"))' <<<"$m" >/dev/null; then
           red "$repo: overlays/$name.nix malformed meta, meta.owns not a list of repository paths, missing overlay, or not exactly one of dropWhen/dropWhenBuilds"
           continue
+        fi
+        if jq -e '.dated' <<<"$m" >/dev/null; then
+          red "$repo: overlays/$name.nix carries meta.added, which is not read any more: a fix's age is the date git first records the file; delete the field"
         fi
         owned=()
         owns=$(jq -r '.w[]' <<<"$m") || {
@@ -532,7 +535,8 @@ if [ "$DO_LOCAL" -eq 1 ]; then
           fi
         fi
         tmpov_any=1
-        info "$repo: temporary overlay '$name' (added $(jq -r .a <<<"$m")): $(jq -r .r <<<"$m")"
+        since=$(git -C "$dir" log --diff-filter=A --format=%as -- "overlays/$name.nix" | tail -n 1)
+        info "$repo: temporary overlay '$name' (added ${since:-in a change not committed yet}): $(jq -r .r <<<"$m")"
       done
     done
     [ "$tmpov_any" -eq 0 ] && ok "no temporary overlays in the fleet"

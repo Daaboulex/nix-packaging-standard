@@ -829,11 +829,11 @@ It checks, per consumer (every dir with a `.github/update.json`):
   against a project cache, and it must stay eval-gated. Does not fail the audit;
   it scopes what GREEN means;
 - **temporary divergences** -- every `overlays/<name>.nix` fix is shape-checked
-  (`meta.reason`, `meta.added`, `overlay`, exactly one of
-  `dropWhen`/`dropWhenBuilds`, a `meta.owns` of tracked files that no file
-  outside the fix names, plus an exported `overlays.probe`) and NAMED with
-  its reason and age, so a live workaround, added dependency, or pin is always
-  visible fleet-wide; a malformed or orphaned one fails the audit;
+  (`meta.reason`, `overlay`, exactly one of `dropWhen`/`dropWhenBuilds`, a
+  `meta.owns` of tracked files that no file outside the fix names, no
+  `meta.added`, plus an exported `overlays.probe`) and NAMED with its reason
+  and its age, the date git first records the file, so a live workaround, added
+  dependency, or pin is always visible fleet-wide; a malformed or orphaned one fails the audit;
 - **custom updaters** -- a `custom` repo's own `scripts/update.sh` gates a bump
   on the full check suite; one whose only flake check is `nix flake check
   --no-build` is RED, because that flag evaluates every build-time check and
@@ -1333,7 +1333,6 @@ One fix per file under `overlays/`, mirroring the main config's
 {
   meta = {
     reason = "torchao is disabled on python 3.14, nixpkgs' default python3";
-    added = "2026-07-13";
     upstream = "https://github.com/NixOS/nixpkgs/...";   # optional
   };
   # Probed against pkgs WITHOUT this fix (overlays.probe plus every other
@@ -1370,7 +1369,6 @@ the moment nixpkgs' own package carries the dependency:
 {
   meta = {
     reason = "unsloth git-main added a structlog runtime dep; nixpkgs' unsloth predates it";
-    added = "2026-07-30";
   };
   dropWhen =
     pkgs:
@@ -1389,7 +1387,6 @@ fix and every file it owns in the same commit:
 {
   meta = {
     reason = "mesa main builds venus-protocol as a meson subproject nixpkgs' mesa does not provide";
-    added = "2026-08-11";
     owns = [ "venus-protocol.json" ];
   };
   dropWhenBuilds = pkgs: pkgs.mesa-git;
@@ -1420,7 +1417,6 @@ through its flake:
 {
   meta = {
     reason = "foo 2.3 crashes on an empty config; upstream merged the fix after the release";
-    added = "2026-11-28";
     owns = [ "empty-config.patch" ];
   };
   dropWhenBuilds =

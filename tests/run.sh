@@ -458,7 +458,7 @@ cat >"$d/bin/nix" <<'SH'
 #!/usr/bin/env bash
 readlink "/proc/$$/fd/1" "/proc/$$/fd/2" >>"$STREAMS_AT"
 case "$*" in
-*hasDrop*) echo '{"reason":"r","added":"2026-11-27","owns":[],"hasDrop":true,"hasBuildDrop":false,"hasOverlay":true}' ;;
+*hasDrop*) echo '{"reason":"r","owns":[],"hasDrop":true,"hasBuildDrop":false,"hasOverlay":true}' ;;
 *) echo false ;;
 esac
 SH
@@ -496,14 +496,14 @@ if command -v nix >/dev/null 2>&1; then
 NIX
   cat >"$d/overlays/a.nix" <<'NIX'
 {
-  meta = { reason = "a is still needed; it would read healed only if it were applied to its own probe"; added = "2026-11-04"; };
+  meta = { reason = "a is still needed; it would read healed only if it were applied to its own probe"; };
   dropWhen = pkgs: builtins.match ".*[+]a.*" pkgs.marker != null;
   overlay = _final: prev: { marker = prev.marker + "+a"; };
 }
 NIX
   cat >"$d/overlays/b.nix" <<'NIX'
 {
-  meta = { reason = "b is healed once the other fixes stand, which a probe without them cannot see"; added = "2026-11-04"; };
+  meta = { reason = "b is healed once the other fixes stand, which a probe without them cannot see"; };
   dropWhen = pkgs: builtins.match ".*[+]a.*" pkgs.marker != null;
   overlay = _final: prev: { marker = prev.marker + "+b"; };
 }
@@ -523,7 +523,7 @@ NIX
   printf '{ "rev": "1" }\n' >"$d/pin.json"
   cat >"$d/overlays/pinned.nix" <<'NIX'
 {
-  meta = { reason = "pinned reads a pin of its own, which has no use once the fix heals"; added = "2026-11-27"; owns = [ "pin.json" ]; };
+  meta = { reason = "pinned reads a pin of its own, which has no use once the fix heals"; owns = [ "pin.json" ]; };
   dropWhen = _pkgs: true;
   overlay = _final: _prev: { pin = (builtins.fromJSON (builtins.readFile ../pin.json)).rev; };
 }
@@ -541,7 +541,7 @@ NIX
   cp "$WORK/t8b/flake.nix" "$d/flake.nix"
   cat >"$d/overlays/linked.nix" <<'NIX'
 {
-  meta = { reason = "linked is named by a doc, which would point at nothing once the heal removed it"; added = "2026-11-27"; };
+  meta = { reason = "linked is named by a doc, which would point at nothing once the heal removed it"; };
   dropWhen = _pkgs: true;
   overlay = _final: _prev: { };
 }
@@ -4130,7 +4130,6 @@ NIX
 {
   meta = {
     reason = "greeting 1.0.0 greets nobody; upstream merged the greeting after the release";
-    added = "2026-11-28";
     owns = [ "greeting.patch" ];
   };
   dropWhenBuilds =
@@ -5164,6 +5163,42 @@ check "the restriction is lifted in one script, not copied into a workflow" "0" 
   "$(cat "$standard_root"/.github/workflows/*.yml | grep -c 'apparmor_restrict_unprivileged_userns')"
 check "the job check finds a job that builds checks without lifting it" "1" \
   "$(printf "jobs:\n  build:\n    steps:\n      - run: bash \"\$STD/build-checks.sh\" x\n" >"$d/jobs.yml" && jobs_building_before_namespaces "$d/jobs.yml" | grep -c 'build:')"
+
+echo "Test 103: a fix unit's age is read from git, so a fix unit that records its own date is refused"
+d="$WORK/t103"
+mkdir -p "$d/consumer/overlays"
+sys=$(nix eval --impure --raw --expr 'builtins.currentSystem')
+cat >"$d/consumer/flake.nix" <<NIX
+{
+  inputs = {
+    std.url = "git+file://$standard_root?shallow=1";
+    nixpkgs.follows = "std/nixpkgs";
+    flake-parts.follows = "std/flake-parts";
+    git-hooks.follows = "std/git-hooks";
+  };
+  outputs =
+    inputs:
+    inputs.flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = [ "$sys" ];
+      imports = [ inputs.std.flakeModules.base ];
+    };
+}
+NIX
+cat >"$d/consumer/overlays/undated.nix" <<'NIX'
+{
+  meta.reason = "a fix whose age git keeps";
+  dropWhen = _pkgs: false;
+  overlay = _final: _prev: { };
+}
+NIX
+(cd "$d/consumer" && git init -q && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m fixture) >"$d/setup.log" 2>&1
+(cd "$d/consumer" && nix build --no-link ".#checks.$sys.std-temporary-fixes") >"$d/undated.log" 2>&1
+check "a fix unit without a date passes the fix-unit check" "0" "$?"
+sed -i 's/meta.reason = "a fix whose age git keeps";/meta = { reason = "a fix that writes its age down"; added = "2000-01-01"; };/' "$d/consumer/overlays/undated.nix"
+(cd "$d/consumer" && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m dated) >>"$d/setup.log" 2>&1
+(cd "$d/consumer" && nix build --no-link ".#checks.$sys.std-temporary-fixes") >"$d/dated.log" 2>&1
+check "a fix unit that records its own date is refused" "1" "$?"
+check "and the refusal says the date is read from git" "yes" "$(if grep -q 'meta.added is not read' "$d/dated.log"; then echo yes; else echo no; fi)"
 
 echo
 echo "------------------------------------------"
