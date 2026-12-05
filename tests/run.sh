@@ -5200,6 +5200,16 @@ sed -i 's/meta.reason = "a fix whose age git keeps";/meta = { reason = "a fix th
 check "a fix unit that records its own date is refused" "1" "$?"
 check "and the refusal says the date is read from git" "yes" "$(if grep -q 'meta.added is not read' "$d/dated.log"; then echo yes; else echo no; fi)"
 
+echo "Test 104: the whitespace hooks leave a patch file as it is, whose blank context lines carry one space"
+d="$WORK/t104"
+mkdir -p "$d/consumer"
+sys=$(nix eval --impure --raw --expr 'builtins.currentSystem')
+sed "s|\"\$sys\"|\"$sys\"|" "$WORK/t103/consumer/flake.nix" >"$d/consumer/flake.nix"
+printf 'fix\n\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n \n-b\n+c\n' >"$d/consumer/fix.patch"
+(cd "$d/consumer" && git init -q && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m fixture) >"$d/setup.log" 2>&1
+(cd "$d/consumer" && nix build --no-link ".#checks.$sys.pre-commit") >"$d/build.log" 2>&1
+check "the commit hooks pass a patch whose blank context line is a single space" "0" "$?"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

@@ -153,13 +153,17 @@ in
   taplo.enable = true;
   end-of-file-fixer = {
     enable = true;
-    excludes = [ "^LICENSE$" ];
+    excludes = [
+      "^LICENSE$"
+      "\\.(patch|diff)$"
+    ];
   };
   trim-trailing-whitespace = {
     enable = true;
     excludes = [
       "^LICENSE$"
       "\\.md$"
+      "\\.(patch|diff)$"
     ];
   };
   mixed-line-endings.enable = true;
