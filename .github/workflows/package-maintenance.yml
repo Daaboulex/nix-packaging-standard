@@ -79,7 +79,7 @@ jobs:
         env:
           STD_SHA: ${{ job.workflow_sha }}
         run: bash "$STD/name-standard-gap.sh" flake.lock "$STD_SHA"
-      - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
         with:
           extra-conf: lazy-trees = false
 
@@ -181,7 +181,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
       - *fetch-std
-      - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
         with:
           extra-conf: |
             lazy-trees = false
@@ -253,7 +253,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
       - *fetch-std
-      - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@dc616ff0f765e3d16f5719801515cdfbddd37cd2 # v3.24.4
         with:
           extra-conf: lazy-trees = false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
