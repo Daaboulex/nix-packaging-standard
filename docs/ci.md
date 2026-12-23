@@ -98,7 +98,7 @@ The step that failed gives the class, and a line of the log may refine it (`clas
 | `check-error` | Only checks failed, no package. |
 | `updater-error` | The updater itself failed. |
 | `runner-error` | A setup step failed. |
-| `runner-lost` | A failed build or verify job sent no log. The report dispatches the run once more. |
+| `runner-lost` | A failed job sent no log, so its runner stopped before the job could keep one. The report dispatches the run once more. |
 | `transient-infra` | A network, fetch or store race on the runner. Retried with a backoff inside the job's time budget. |
 | `out-of-memory` | The kernel ended a build that passed the memory budget. |
 | `source-not-found` | A pinned source is gone. The issue names its URL. |

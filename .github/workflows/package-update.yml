@@ -30,6 +30,8 @@ jobs:
       stalled: ${{ steps.streak.outputs.stalled }}
       sha: ${{ steps.candidate.outputs.sha }}
       runners: ${{ steps.runners.outputs.runners }}
+      stopped: ${{ steps.stopped.outputs.stage }}
+      stopped_class: ${{ steps.stopped.outputs.class }}
     steps:
       - name: Apply the repository's update cadence
         id: cadence
@@ -151,8 +153,31 @@ jobs:
           name: candidate
           path: /tmp/candidate.patch
           if-no-files-found: error
+
+      - name: Name the step that stopped the update
+        id: stopped
+        if: failure()
+        env:
+          CADENCE_STEP: ${{ steps.cadence.outcome }}
+          UPDATE_STEP: ${{ steps.update.outcome }}
+          CANDIDATE_STEP: ${{ steps.candidate.outcome }}
+          RUNNERS_STEP: ${{ steps.runners.outcome }}
+        run: |
+          if [ "$CADENCE_STEP" = failure ]; then stage="reading the update cadence" class=config-error
+          elif [ "$UPDATE_STEP" = failure ]; then stage="reading the standard that flake.lock pins" class=eval-error
+          elif [ "$CANDIDATE_STEP" = failure ]; then stage="recording the candidate" class=updater-error
+          elif [ "$RUNNERS_STEP" = failure ]; then stage="naming a runner for every other declared system" class=eval-error
+          else stage="setting up the runner" class=runner-error
+          fi
+          echo "stage=$stage" >> "$GITHUB_OUTPUT"
+          echo "class=$class" >> "$GITHUB_OUTPUT"
+
+      - name: Keep an empty log when no step wrote one, so only a job whose runner was lost sends none
+        if: failure()
+        run: touch "$LOG"
+
       - name: Keep the update log for the report
-        if: always() && steps.cadence.outputs.run == 'yes'
+        if: always() && steps.cadence.outputs.run != 'no'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: log-update
@@ -217,13 +242,13 @@ jobs:
 
   finish:
     needs: [update, verify]
-    if: always() && needs.update.result == 'success' && needs.update.outputs.run == 'yes'
+    if: always() && ((needs.update.result == 'success' && needs.update.outputs.run == 'yes') || (needs.update.result == 'failure' && needs.update.outputs.run != 'no'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      SUCCEEDED: ${{ needs.update.outputs.exit_code == '0' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
-      FAILED: ${{ needs.update.outputs.exit_code == '1' || needs.update.outputs.stalled == 'true' || needs.verify.result == 'failure' }}
-      ERROR_TYPE: ${{ (needs.verify.result == 'failure' && 'build-error') || needs.update.outputs.error_type || (needs.update.outputs.stalled == 'true' && 'stalled') || 'updater-error' }}
+      SUCCEEDED: ${{ needs.update.result == 'success' && needs.update.outputs.exit_code == '0' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+      FAILED: ${{ needs.update.result == 'failure' || needs.update.outputs.exit_code == '1' || needs.update.outputs.stalled == 'true' || needs.verify.result == 'failure' }}
+      ERROR_TYPE: ${{ (needs.update.result == 'failure' && (needs.update.outputs.stopped_class || 'runner-error')) || (needs.verify.result == 'failure' && 'build-error') || needs.update.outputs.error_type || (needs.update.outputs.stalled == 'true' && 'stalled') || 'updater-error' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -301,6 +326,7 @@ jobs:
       - name: Gather the failure logs
         if: env.FAILED == 'true'
         env:
+          UPDATE: ${{ needs.update.result }}
           VERIFY: ${{ needs.verify.result }}
         run: |
           : >/tmp/update.log
@@ -316,6 +342,9 @@ jobs:
           if [ "$found" = 0 ]; then
             echo "No log reached the report: the download found no log-*.log file." >>/tmp/update.log
           fi
+          if [ "$UPDATE" = failure ] && [ ! -f /tmp/logs/log-update.log ]; then
+            echo "runner-lost: no log reached the report from the update job that failed, so its runner stopped before the job could keep one" >>/tmp/update.log
+          fi
           if [ "$VERIFY" = failure ] && [ "$verify_logs" = 0 ]; then
             echo "runner-lost: no log reached the report from the verify job that failed, so its runner stopped before the job could keep one" >>/tmp/update.log
           fi
@@ -330,6 +359,8 @@ jobs:
         if: env.FAILED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE: ${{ needs.update.result }}
+          STOPPED: ${{ needs.update.outputs.stopped }}
           OTHER_SYSTEM_FAILED: ${{ needs.verify.result == 'failure' }}
           OLD_VERSION: ${{ needs.update.outputs.old_version }}
           NEW_VERSION: ${{ needs.update.outputs.new_version }}
@@ -386,6 +417,11 @@ jobs:
             if [ -n "$UPSTREAM_URL" ]; then
               printf '**Upstream**: %s\n' "$UPSTREAM_URL"
             fi
+            if [ "$UPDATE" = failure ] && [ -z "$STOPPED" ]; then
+              printf '\nThe update job stopped when its runner was lost.\n'
+            elif [ "$UPDATE" = failure ]; then
+              printf '\nThe update job stopped while %s.\n' "$STOPPED"
+            fi
             if [ "$OTHER_SYSTEM_FAILED" = true ]; then
               printf '\nThe update built on the update runner but failed on another declared system; each log section names the runner it came from.\n'
             fi
@@ -414,7 +450,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9 (node24)
         env:
           PKG: ${{ needs.update.outputs.package_name }}
-          KEEP: ${{ (needs.update.outputs.exit_code == '1' || needs.verify.result == 'failure') && needs.update.outputs.new_version || '' }}
+          KEEP: ${{ (needs.update.result == 'failure' || needs.update.outputs.exit_code == '1' || needs.verify.result == 'failure') && needs.update.outputs.new_version || '' }}
         with:
           script: |
             const pkg = process.env.PKG;

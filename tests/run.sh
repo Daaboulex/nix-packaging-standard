@@ -3121,15 +3121,41 @@ check "Maintenance classifies with the class of the step that failed" "1" "$(gre
 check "Update classifies as an update, with the class of the step that failed" "1" "$(grep -cF "classify-build-failure.sh\" --update /tmp/update.log \"\$ERROR_TYPE\"" "$uwf")"
 check "the Update title carries the classifier's class" "1" "$(grep -cF "title=\"Update \$pkg\$versions: \$FAIL_CLASS\"" "$uwf")"
 check "a Maintenance job whose runner is alive always sends a log" "3" "$(grep -cF "run: touch \"\$LOG\"" "$mwf")"
-check "an Update verify job whose runner is alive always sends a log" "1" "$(grep -cF "run: touch \"\$LOG\"" "$uwf")"
+check "an Update job whose runner is alive always sends a log, the update job and each verify job" "2" "$(grep -cF "run: touch \"\$LOG\"" "$uwf")"
 check "a Maintenance job that failed and sent no log is runner-lost" "1" "$(grep -cE '^ +echo "runner-lost: ' "$mwf")"
-check "an Update verify job that failed and sent no log is runner-lost" "1" "$(grep -cE '^ +echo "runner-lost: ' "$uwf")"
+check "an Update job that failed and sent no log is runner-lost, the update job and a verify job" "2" "$(grep -cE '^ +echo "runner-lost: ' "$uwf")"
 check "a lost Maintenance runner dispatches its run once more, and the retry dispatches nothing" "2" "$(grep -cE "runner-lost' && github.event_name != 'repository_dispatch'|event_type=maintenance-retry$" "$mwf")"
 check "a lost Update runner dispatches its run once more, and the retry dispatches nothing" "2" "$(grep -cE "runner-lost' && github.event_name != 'repository_dispatch'|event_type=update-retry$" "$uwf")"
 check "a dispatched retry passes the Maintenance cadence" "1" "$(grep -cF "[ \"\$EVENT\" = repository_dispatch ]" "$mwf")"
 check "a dispatched retry passes the Update cadence" "1" "$(grep -cF "[ \"\$EVENT\" = repository_dispatch ]" "$uwf")"
 check "the Maintenance caller starts the retry" "1" "$(grep -cF 'types: [maintenance-retry]' "$standard_root/callers/maintenance.yml")"
 check "the Update caller starts the retry" "1" "$(grep -cF 'types: [update-retry]' "$standard_root/callers/update.yml")"
+
+echo "Test 46b: an Update job that failed or lost its runner is reported and classed by the step that stopped it, and a day the cadence skips files nothing"
+d="$WORK/t46b"
+mkdir -p "$d/logs"
+check "the finish job runs for a failed update job, and for no job the cadence skipped" "1" \
+  "$(grep -cF "if: always() && ((needs.update.result == 'success' && needs.update.outputs.run == 'yes') || (needs.update.result == 'failure' && needs.update.outputs.run != 'no'))" "$uwf")"
+check "a failed update job is a failure, whatever its updater exited with" "1" "$(grep -cE "^      FAILED: \\$\\{\\{ needs\\.update\\.result == 'failure' \\|\\| " "$uwf")"
+check "and never a success that pushes" "1" "$(grep -cE "^      SUCCEEDED: \\$\\{\\{ needs\\.update\\.result == 'success' && " "$uwf")"
+check "its class is the class of the step that stopped it, or runner-error when no step said" "1" \
+  "$(grep -cF "ERROR_TYPE: \${{ (needs.update.result == 'failure' && (needs.update.outputs.stopped_class || 'runner-error')) || " "$uwf")"
+check "each stage of the Update job names its class" "5" "$(grep -cE 'stage="[^"]+" class=[a-z-]+$' "$uwf")"
+check "the update log is kept on every day the cadence did not skip" "1" "$(grep -cF "if: always() && steps.cadence.outputs.run != 'no'" "$uwf")"
+check "the attempt branch of a failed update job is kept" "1" "$(grep -cF "KEEP: \${{ (needs.update.result == 'failure' || " "$uwf")"
+awk '/- name: Gather the failure logs$/ { f = 1 } f && /^ +run: \|$/ { r = 1; next } r && $0 != "" && $0 !~ /^          / { exit } r { sub(/^          /, ""); print }' "$uwf" |
+  sed "s#/tmp/#$d/#g" >"$d/gather.sh"
+classed() { # classed <update job result> <class of the step that stopped> -> the class the report files
+  : >"$d/out"
+  (cd "$d" && UPDATE="$1" VERIFY=skipped bash gather.sh) || return 9
+  GITHUB_OUTPUT="$d/out" bash "$standard_root/classify-build-failure.sh" --update "$d/update.log" "$2"
+  sed -n 's/^class=//p' "$d/out"
+}
+check "a failed update job that sent no log lost its runner" "runner-lost" "$(classed failure runner-error)"
+: >"$d/logs/log-update.log"
+check "one that sent its log, even an empty one, keeps the class of the step that stopped it" "runner-error" "$(classed failure runner-error)"
+rm "$d/logs/log-update.log"
+check "an update job that succeeded is not lost for a log that is missing" "updater-error" "$(classed success updater-error)"
 
 echo "Test 47: a red refresh that held back healed fixes names what failed, and blames no predicate"
 d="$WORK/t47"
