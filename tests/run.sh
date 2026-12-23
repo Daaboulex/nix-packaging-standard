@@ -5412,6 +5412,26 @@ released "$d/repos"
 check "a failed fleet check is refused and names the folder of its logs" "1 1" "$? $(grep -c "^FAILED 1 consumer(s); logs in $d/tmp/" "$d/out")"
 check "and keeps that consumer's log there" "1" "$(find "$d/tmp" -name unreachable.log | wc -l)"
 
+echo "Test 107: fleet-roll.sh keeps every temp file in its one log folder, and removes that folder on every exit that names no failed repo"
+d="$WORK/t107"
+mkdir -p "$d/std" "$d/tmp" "$d/none" "$d/logdir"
+(cd "$standard_root" && git ls-files -z | xargs -0 tar -cf -) | tar -xf - -C "$d/std"
+(cd "$d/std" && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m fixture &&
+  git clone -q --bare . "$d/origin.git" && git remote add origin "$d/origin.git" &&
+  git checkout -q -b release && printf '{ }\n' >lib.nix && git -c user.name=t -c user.email=t@localhost commit -q -a -m "a release with no releaseUrl" &&
+  git tag v0.0.1 && git push -q origin release v0.0.1 && git checkout -q main) >"$d/setup.log" 2>&1
+(cd "$d" && TMPDIR="$d/tmp" PKG_REPOS_DIR="$d/none" bash "$d/std/scripts/fleet-roll.sh" >"$d/out" 2>&1)
+check "a roll to a release that names no releaseUrl is refused, after its log folder was made" "2 1" "$? $(grep -c 'names no releaseUrl in lib.nix' "$d/out")"
+check "and leaves nothing in the temp directory" "0" "$(find "$d/tmp" -mindepth 1 -maxdepth 1 | wc -l)"
+(
+  eval "$(sed -n '/^transient() {$/,/^}$/p' "$standard_root/scripts/fleet-roll.sh")"
+  STD="$standard_root"
+  printf 'error: unable to download: HTTP error 503\n' >"$d/build.log"
+  LOGDIR="$d/logdir" TMPDIR="$d/tmp" transient "$d/build.log" >/dev/null 2>&1
+  find "$d/tmp" -mindepth 1 -maxdepth 1 | wc -l >"$d/strays"
+)
+check "classifying a failed build leaves no file outside the log folder" "0" "$(cat "$d/strays")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

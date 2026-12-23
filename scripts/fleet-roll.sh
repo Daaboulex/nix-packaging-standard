@@ -131,20 +131,9 @@ STALL_POLL=${STALL_POLL:-30}
 
 transient() {
   local cls
-  cls=$(mktemp)
+  cls=$(mktemp -p "$LOGDIR")
   GITHUB_OUTPUT="$cls" bash "$STD/classify-build-failure.sh" "$1"
   grep -qx 'class=transient-infra' "$cls"
-}
-LOGDIR=$(mktemp -d -t fleet-roll-XXXXXX)
-RELEASE_TREE="$LOGDIR/std"
-mkdir -p "$RELEASE_TREE"
-git -C "$STD" archive "$RELEASE_SHA" | tar -x -C "$RELEASE_TREE" || {
-  echo "fleet-roll: could not extract $RELEASE_SHA from $STD" >&2
-  exit 2
-}
-RELEASE_URL=$(nix eval --raw --file "$RELEASE_TREE/lib.nix" releaseUrl) || {
-  echo "fleet-roll: $TAG names no releaseUrl in lib.nix, so it predates the release branch" >&2
-  exit 2
 }
 
 note() { printf '  %s\n' "$1"; }
@@ -187,9 +176,11 @@ restore() {
 # repo it was mid-edit dirty, and the NEXT roll refuses that repo with "working
 # tree is not clean". That stranding has cost two runs, so it is trapped here.
 IN_FLIGHT=""
+LOGDIR=""
 # shellcheck disable=SC2329,SC2317
 on_abort() {
   local rc=$?
+  trap - EXIT INT TERM HUP
   if [ -n "$IN_FLIGHT" ] && [ -n "$(git -C "$IN_FLIGHT" status --porcelain 2>/dev/null)" ]; then
     printf 'fleet-roll: interrupted while editing %s -- restoring it to a clean tree\n' "$IN_FLIGHT" >&2
     restore "$IN_FLIGHT"
@@ -197,9 +188,25 @@ on_abort() {
       printf 'fleet-roll: FAILED to restore %s; it is still dirty, inspect before re-running\n' "$IN_FLIGHT" >&2
     fi
   fi
+  if [ "${failed:-0}" -gt 0 ]; then
+    printf 'build logs kept in: %s\n' "$LOGDIR"
+  else
+    rm -rf "$LOGDIR"
+  fi
   exit "$rc"
 }
 trap on_abort EXIT INT TERM HUP
+LOGDIR=$(mktemp -d -t fleet-roll-XXXXXX)
+RELEASE_TREE="$LOGDIR/std"
+mkdir -p "$RELEASE_TREE"
+git -C "$STD" archive "$RELEASE_SHA" | tar -x -C "$RELEASE_TREE" || {
+  echo "fleet-roll: could not extract $RELEASE_SHA from $STD" >&2
+  exit 2
+}
+RELEASE_URL=$(nix eval --raw --file "$RELEASE_TREE/lib.nix" releaseUrl) || {
+  echo "fleet-roll: $TAG names no releaseUrl in lib.nix, so it predates the release branch" >&2
+  exit 2
+}
 
 # A pre-commit hook records an ABSOLUTE nix store path that nix-collect-garbage
 # can remove, and no consumer clone is gcrooted (none has .direnv), so every hook
@@ -459,7 +466,7 @@ for repo in "${TARGETS[@]}"; do
       restore "$dir"
       continue
     fi
-    msg=$(mktemp)
+    msg=$(mktemp -p "$LOGDIR")
     {
       printf 'chore(std): adopt nix-packaging-standard %s\n\n' "$TAG"
       cat "$NOTES"
@@ -483,7 +490,7 @@ for repo in "${TARGETS[@]}"; do
       rolled=$((rolled + 1))
       continue
     fi
-    perr=$(mktemp)
+    perr=$(mktemp -p "$LOGDIR")
     git -C "$dir" push origin "$BRANCH" 2>&1 | tee "$perr"
     prc=${PIPESTATUS[0]}
     if [ "$prc" -ne 0 ] && remote_holds_head "$dir"; then
@@ -515,10 +522,8 @@ printf '\n== summary ==\n'
 printf 'rolled: %s   already at %s: %s   retired: %s   failed: %s\n' "$rolled" "$TAG" "$skipped" "$retired" "$failed"
 if [ "$failed" -gt 0 ]; then
   printf 'failed repos: %s\n' "${FAILED_REPOS[*]}"
-  printf 'build logs kept in: %s\n' "$LOGDIR"
   exit 1
 fi
-rm -rf "$LOGDIR"
 if [ "$EXECUTE" -eq 0 ]; then
   printf 'DRY RUN -- nothing was committed or pushed. Re-run with --execute --notes <file>.\n'
 fi
