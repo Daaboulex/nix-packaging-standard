@@ -1072,6 +1072,13 @@
                 touch "$out"
               '';
 
+          checks.gui-starts-bare = (import ./lib.nix).guiStartsBare {
+            inherit pkgs;
+            app = pkgs.weston;
+            program = "${pkgs.weston}/bin/weston-flower";
+            seconds = 5;
+          };
+
           checks.std-fast-build-sized-once = pkgs.runCommand "std-fast-build-sized-once" { tree = ./.; } ''
             bash "$tree/scripts/check-fast-build-callers.sh" "$tree"
             touch "$out"

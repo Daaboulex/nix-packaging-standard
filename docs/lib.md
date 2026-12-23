@@ -29,7 +29,38 @@ checks.module-eval-nixos = inputs.std.lib.nixosModuleCheck {
 | `pristineBinaryCheck { pkgs, package, binaryPath, name? }` | A [prebuilt binary that reads its own file](packaging/prebuilt-binaries.md) | The installed binary is byte-identical to `package.src`. |
 | `pythonSitePackagesCheck { pkgs, drv, package, name? }` | A [first-party Python app](packaging/python.md) | The built output ships one top-level import package and its dist-info. |
 | `requirementsCoveredCheck { pkgs, env, src, file?, ignore? }` | A [Python env plus upstream source](packaging/python.md) | Every requirement in the source's requirements file is a distribution in the built env. |
+| `guiStartsBare { pkgs, app, program?, seconds? }` | A package whose program opens a window | The program shows a top-level window in a [bare session](#a-gui-in-a-bare-session) and is still running after `seconds`. |
 | `sourceContainsPatch { pkgs, src, patch }` | The heal predicate of a [temporary patch](packaging/temporary-fixes.md) | It builds only when the patch applies in reverse, which means the source already carries the change. It never builds the package. |
+
+### A GUI in a bare session
+
+A test inside a desktop session cannot see a dependency the desktop already provides: an icon theme, a settings schema, a portal.
+`guiStartsBare` starts the program where none of that exists, inside the Nix sandbox.
+
+```nix
+checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
+  inherit pkgs;
+  app = self'.packages.default;
+};
+```
+
+| The session holds | |
+|---|---|
+| A compositor | Headless Weston with its software renderer. Wayland only: no X server. |
+| A session bus | With no services, so no portal and no settings daemon answers. |
+| A home | Empty. No config and no desktop data on any search path. |
+| A GPU | None. |
+
+| Outcome | Verdict |
+|---|---|
+| The compositor shows a top-level window of the program, and it still runs after `seconds` | Pass |
+| The program still runs and no window was shown | Fail |
+| The program exits within `seconds`, with or without a window | Fail, with its exit status and its output |
+
+- `program` names the window's program where it is not `meta.mainProgram`. The default is `lib.getExe app`.
+- `seconds` is how long the program must stay up. The default is 20.
+- The window is read from the compositor, not from the program's output, so the check needs no knowledge of the app.
+- `verify` in `update.json` runs the binary with its arguments, for most GUI programs a command-line path, or asserts that a file exists. It never opens the window.
 
 ## Building blocks
 

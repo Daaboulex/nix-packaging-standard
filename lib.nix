@@ -155,6 +155,25 @@ rec {
       touch "$out"
     '';
 
+  guiStartsBare =
+    {
+      pkgs,
+      app,
+      program ? pkgs.lib.getExe app,
+      seconds ? 20,
+    }:
+    pkgs.runCommand "gui-starts-bare-${app.name}"
+      {
+        nativeBuildInputs = [
+          pkgs.weston
+          pkgs.dbus
+        ];
+      }
+      ''
+        bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString seconds} ${program}
+        touch "$out"
+      '';
+
   # requirements.txt coverage gate for env+source python apps: an app shipped
   # as python.withPackages + upstream source has no wheel metadata, so
   # pythonRuntimeDepsCheckHook never runs -- a new upstream requirement ships
