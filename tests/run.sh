@@ -1515,9 +1515,9 @@ NIX
     printf 'old\n' >"$1/pinned.txt"
     (cd "$1" && git init -q && git config user.email t@t && git config user.name t && git add -A &&
       nix flake lock && git add -A && git commit -qm fixture) >"$1.setup.log" 2>&1 || {
-      echo "  fixture setup failed:"
-      sed "s/^/    /" "$1.setup.log"
-    }
+        echo "  fixture setup failed:"
+        sed "s/^/    /" "$1.setup.log"
+      }
   }
   run_hook() {
     (cd "$1" && bash "$HOOK" >"$1.log" 2>&1)
@@ -1563,9 +1563,9 @@ NIX
     [ "$2" = tracked ] && printf 'the old page\n' >"$1/docs/OPTIONS.md"
     (cd "$1" && git init -q && git config user.email t@t && git config user.name t && git add -A &&
       git commit -qm fixture) >"$1.setup.log" 2>&1 || {
-      echo "  fixture setup failed:"
-      sed "s/^/    /" "$1.setup.log"
-    }
+        echo "  fixture setup failed:"
+        sed "s/^/    /" "$1.setup.log"
+      }
   }
 
   d="$WORK/t23pins"
@@ -3726,6 +3726,18 @@ clone old-unlinked pre-commit "$present" collected.yaml
 clone new-unlinked prek "$present" collected.yaml
 git init -q "$d/repos/hookless"
 ln -s "$d/config.yaml" "$d/repos/hookless/.pre-commit-config.yaml"
+registered() {
+  git init -q "$d/repos/$1"
+  git -C "$d/repos/$1" config hook.prek-managed-pre-commit.event pre-commit
+  git -C "$d/repos/$1" config hook.prek-managed-pre-commit.command \
+    "PREK=$2/bin/prek; [ -x \$PREK ] || PREK=prek; exec \$PREK hook-impl --hook-type=pre-commit --config=.pre-commit-config.yaml --"
+  ln -s "$d/$3" "$d/repos/$1/.pre-commit-config.yaml"
+}
+registered config-present "$present" config.yaml
+registered config-gone "$gone" config.yaml
+registered config-unlinked "$present" collected.yaml
+registered config-off "$present" config.yaml
+git -C "$d/repos/config-off" config hook.prek-managed-pre-commit.enabled false
 roll_reads() {
   (
     STD=$standard_root
@@ -3751,6 +3763,9 @@ check "and so does the audit" "live dead live dead " "$(audit_reads old-present 
 check "the roll reads a hook whose config no longer resolves as dead, whatever the tool, and a clone with no hook too" \
   "dead dead dead " "$(roll_reads old-unlinked new-unlinked hookless)"
 check "and so does the audit" "dead dead dead " "$(audit_reads old-unlinked new-unlinked hookless)"
+check "the roll reads a hook registered in git's config the same way: live, and dead once its program is gone, its config no longer resolves or it is switched off" \
+  "live dead dead dead " "$(roll_reads config-present config-gone config-unlinked config-off)"
+check "and so does the audit" "live dead dead dead " "$(audit_reads config-present config-gone config-unlinked config-off)"
 echo "Test 62: a run names the gap between the standard its workflow runs at and the one its lock pins"
 d="$WORK/t62"
 mkdir -p "$d"
@@ -4148,9 +4163,9 @@ NIX
 NIX
   (cd "$1" && git init -q && git add -A && nix flake lock && git add -A &&
     git -c user.name=t -c user.email=t@localhost commit -qm fixture) >"$1.setup.log" 2>&1 || {
-    echo "  fixture setup failed:"
-    sed "s/^/    /" "$1.setup.log"
-  }
+      echo "  fixture setup failed:"
+      sed "s/^/    /" "$1.setup.log"
+    }
 }
 update_source_patch_repo() {
   mkdir -p "$1.run"
@@ -4892,7 +4907,26 @@ printf '.devshell/\n.pre-commit-config.yaml\n' >"$d/main/.gitignore"
 check "the fixture consumer is committed" "0" "$?"
 enter "$d/main" "$d/main.log"
 check "the main checkout's dev shell enters" "0" "$?"
-main_hooks() { (cd "$d/main/.git/hooks" && sha256sum pre-commit commit-msg pre-push && stat -c '%n %y' pre-commit commit-msg pre-push); }
+main_hooks() {
+  git -C "$d/main" config --local --get-regexp '^hook\.'
+  for hook in pre-commit commit-msg pre-push; do
+    [ -f "$d/main/.git/hooks/$hook" ] || continue
+    sha256sum "$d/main/.git/hooks/$hook"
+    stat -c '%n %y' "$d/main/.git/hooks/$hook"
+  done
+}
+side_installs() {
+  local hook registered
+  registered=$(git -C "$d/side" config --worktree --get-regexp '^hook\..*\.command$' 2>/dev/null)
+  for hook in pre-commit commit-msg pre-push; do
+    if grep -qsE -- '--config="?\.pre-commit-config\.yaml' "$own/$hook" ||
+      grep -qE -- "--hook-type=$hook .*--config=\"?\.pre-commit-config\.yaml" <<<"$registered"; then
+      printf '1 '
+    else
+      printf '0 '
+    fi
+  done
+}
 before=$(main_hooks)
 git -C "$d/main" worktree add -q -b side "$d/side" >>"$d/setup.log" 2>&1
 enter "$d/side" "$d/side.log"
@@ -4900,8 +4934,8 @@ check "the worktree's dev shell enters" "0" "$?"
 check "and prints no error" "0" "$(grep -ci 'error' "$d/side.log")"
 own="$(git -C "$d/side" rev-parse --absolute-git-dir)/hooks"
 check "the worktree runs the hooks in its own folder" "$own" "$(git -C "$d/side" rev-parse --path-format=absolute --git-path hooks)"
-check "where its dev shell installed them, for its own config" "1 1 1" \
-  "$(for hook in pre-commit commit-msg pre-push; do grep -cE -- '--config="?\.pre-commit-config\.yaml' "$own/$hook"; done | paste -sd ' ')"
+check "where its dev shell installed them for its own config, as hook files or in the worktree's own git config" "1 1 1 " "$(side_installs)"
+check "and the hook it installed runs a live program and that config" "" "$(bash "$standard_root/scripts/hook-live.sh" "$d/side")"
 check "the main checkout's hooks are as they were" "$before" "$(main_hooks)"
 check "and the main checkout still runs its own" "$d/main/.git/hooks" "$(git -C "$d/main" rev-parse --path-format=absolute --git-path hooks)"
 

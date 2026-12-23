@@ -504,9 +504,9 @@ if [ "$DO_LOCAL" -eq 1 ]; then
         m="$(nix eval --json --impure --expr \
           "let v = import $f; in { r = v.meta.reason; w = v.meta.owns or [ ]; d = v ? dropWhen; b = v ? dropWhenBuilds; o = v ? overlay; dated = v.meta ? added; }" \
           2>/dev/null)" || {
-          red "$repo: overlays/$name.nix malformed (needs meta.reason, overlay, and one of dropWhen/dropWhenBuilds)"
-          continue
-        }
+            red "$repo: overlays/$name.nix malformed (needs meta.reason, overlay, and one of dropWhen/dropWhenBuilds)"
+            continue
+          }
         if ! jq -e '(.d != .b) and .o and (.r | type == "string" and length > 0) and (.w | type == "array" and all(type == "string"))' <<<"$m" >/dev/null; then
           red "$repo: overlays/$name.nix malformed meta, meta.owns not a list of repository paths, missing overlay, or not exactly one of dropWhen/dropWhenBuilds"
           continue

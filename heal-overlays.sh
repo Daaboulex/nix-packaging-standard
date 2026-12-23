@@ -153,9 +153,9 @@ for f in "${files[@]}"; do
   else
     verdict=$(nix eval --json --impure --expr \
       "${probePkgs} (import ./${f}).dropWhen pkgs" 2>"$scratch/probe.err") || {
-      err "overlays/${name}.nix: dropWhen probe errored — fix the predicate ($(tail -1 "$scratch/probe.err"))"
-      exit 1
-    }
+        err "overlays/${name}.nix: dropWhen probe errored — fix the predicate ($(tail -1 "$scratch/probe.err"))"
+        exit 1
+      }
   fi
   if [ "$verdict" = "true" ]; then
     log "overlays/${name}.nix: HEALED — no longer needed; removing"

@@ -59,6 +59,12 @@ Every shell is built by `lib.mkDevShell`, which runs these in order:
 
 `std-devshell-order` refuses a shell that runs the hook tool before the pins, since the tool would write its cache into the home first.
 
+### Where the hooks are installed
+
+- On Git 2.54 or later, [prek](https://prek.j178.dev/reference/cli/) registers its hooks in git's config: the repository's for a main checkout, the worktree's own for a linked worktree. It writes no hook file.
+- On an older Git, and with pre-commit, the hooks are files in the hooks folder.
+- `scripts/hook-live.sh` reads either form, so the roll and the audit judge a hook by the program it runs and the config it names.
+
 ### Why the wrappers of another hook tool are removed
 
 - pre-commit and prek each move a hook they do not recognise to `<hook>.legacy` and run it too.
