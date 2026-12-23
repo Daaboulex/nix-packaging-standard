@@ -80,6 +80,7 @@ Packaging rules, one page each:
 | [Python](docs/packaging/python.md) | Requirements coverage and package shape. |
 | [Prebuilt binaries](docs/packaging/prebuilt-binaries.md) | A binary that reads itself at run time. |
 | [Steam compatibility tools](docs/packaging/steam-compat-tools.md) | `lib.steamCompatTool`. |
+| [A repo's own keys](docs/packaging/secrets.md) | Run-time keys declared with SecretSpec and kept age-encrypted, opt-in. |
 
 ## Limits
 

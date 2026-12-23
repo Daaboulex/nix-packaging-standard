@@ -30,7 +30,13 @@ let
   devShell =
     pkgs: config:
     (import ../lib.nix).mkDevShell { inherit pkgs config; } {
-      packages = [ pkgs.nil ];
+      packages = [
+        pkgs.nil
+      ]
+      ++ lib.optionals config.std.secretspec.enable [
+        pkgs.secretspec
+        pkgs.age
+      ];
     };
   buildsNothing = lib.subtractLists config.systems (import ../systems.nix);
   standard = import ./standard-checks.nix lib;
@@ -40,6 +46,7 @@ in
     inputs.git-hooks.flakeModule
     (import ./detect.nix lintSystem)
     (import ./option-reference.nix lintSystem)
+    (import ./secretspec.nix lintSystem)
   ];
 
   flake.formatter = lib.genAttrs buildsNothing (

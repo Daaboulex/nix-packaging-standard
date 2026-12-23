@@ -5591,6 +5591,70 @@ check "a program that shows a window and then exits fails with its status" "1 1"
   "$? $(grep -c 'FAIL: weston-.* showed a window and then exited with 3 within 5 seconds' "$d/crash.log")"
 check "the standard builds the helper as a check of its own, so CI runs it in the sandbox on every system it builds" "1" \
   "$(grep -c '^ *checks.gui-starts-bare = (import ./lib.nix).guiStartsBare {$' "$standard_root/flake.nix")"
+echo "Test 111: a repo that opts into SecretSpec has its manifest loaded by the tool, every name it reads held to it, and its encrypted file left alone"
+d="$WORK/t111"
+mkdir -p "$d/consumer" "$d/plain"
+sys=$(nix eval --impure --raw --expr 'builtins.currentSystem')
+opted_in() {
+  cat >"$d/consumer/flake.nix" <<NIX
+{
+  inputs = {
+    std.url = "git+file://$standard_root?shallow=1";
+    nixpkgs.follows = "std/nixpkgs";
+    flake-parts.follows = "std/flake-parts";
+    git-hooks.follows = "std/git-hooks";
+  };
+  outputs =
+    inputs:
+    inputs.flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = [ "$sys" ];
+      imports = [ inputs.std.flakeModules.base ];
+      perSystem.std.secretspec = {
+        enable = true;
+        references = [ $1 ];
+      };
+    };
+}
+NIX
+}
+declared() {
+  printf '[project]\nname = "fixture"\nrevision = "1.0"\n\n[profiles.default]\nAPI_KEY = { description = "the key the fixture reads"%s }\n' "$1" >"$d/consumer/secretspec.toml"
+}
+held() {
+  (cd "$d/consumer" && git add -A && git -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m "$1" &&
+    nix build --no-link ".#checks.$sys.std-secretspec") >"$d/$1.log" 2>&1
+}
+opted_in '"API_KEY"'
+declared ''
+printf 'age-encryption.org/v1 \r\n-> te%s recipient  \nno newline at the end' h >"$d/consumer/vault.age"
+(cd "$d/consumer" && git init -q) >"$d/setup.log" 2>&1
+held declared
+check "a manifest the tool loads, declaring every name the repo reads, passes" "0" "$?"
+(cd "$d/consumer" && nix build --no-link ".#checks.$sys.pre-commit") >"$d/hooks.log" 2>&1
+check "the whitespace hooks and the spell check leave an encrypted file as it is" "0" "$?"
+check "the dev shell carries secretspec and age" "age secretspec" \
+  "$(cd "$d/consumer" && nix eval --raw ".#devShells.$sys.default.nativeBuildInputs" --apply 'ps: builtins.concatStringsSep " " (builtins.sort builtins.lessThan (builtins.filter (n: n == "age" || n == "secretspec") (map (p: p.pname or "") ps)))' 2>"$d/shell.log")"
+opted_in '"API_KEY" "OTHER_KEY"'
+held undeclared
+check "a name the repo reads and the manifest does not declare fails, and is named" "1 1" \
+  "$? $(grep -c 'std-secretspec: the repo reads these names and secretspec.toml does not declare them: OTHER_KEY$' "$d/undeclared.log")"
+opted_in '"API_KEY"'
+declared ', colour = "red"'
+held misspelled
+check "a field the tool ignores fails, with what the tool said about it" "1 yes" \
+  "$? $(if grep -q 'ignoring unknown secret field .colour.' "$d/misspelled.log"; then echo yes; else echo no; fi)"
+printf '[project]\nname = "fixture"\n' >"$d/consumer/secretspec.toml"
+held unloadable
+check "a manifest the tool does not load fails, with the tool's own error" "1 1" \
+  "$? $(grep -c 'std-secretspec: secretspec does not load secretspec.toml' "$d/unloadable.log")"
+git -C "$d/consumer" rm -q --cached secretspec.toml
+rm "$d/consumer/secretspec.toml"
+held missing
+check "a repo that opted in and has no manifest fails" "1 1" "$? $(grep -c 'std-secretspec: no secretspec.toml at the top of the repo' "$d/missing.log")"
+sed '/perSystem.std.secretspec = {/,/};/d' "$d/consumer/flake.nix" >"$d/plain/flake.nix"
+(cd "$d/plain" && git init -q && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m fixture) >>"$d/setup.log" 2>&1
+check "a repo that did not opt in has no such check and no such tools in its shell" "false " \
+  "$(cd "$d/plain" && nix eval ".#checks.$sys" --apply 'c: c ? std-secretspec' 2>"$d/plain.log") $(cd "$d/plain" && nix eval --raw ".#devShells.$sys.default.nativeBuildInputs" --apply 'ps: builtins.concatStringsSep " " (builtins.filter (n: n == "age" || n == "secretspec") (map (p: p.pname or "") ps))' 2>>"$d/plain.log")"
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

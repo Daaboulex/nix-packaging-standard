@@ -36,6 +36,7 @@ The formatter and the dev shell exist on every system in `systems.nix`, whatever
 | `std-no-host-profile` | A path under the host's profile. |
 | `std-temporary-fixes` | A file outside a temporary fix that names one of the fix's files. |
 | `std-option-reference` | A `docs/OPTIONS.md` that is missing or differs from the modules, and a README that does not link to it. Only where the flake names a module under `std.option-reference`. |
+| `std-secretspec` | A `secretspec.toml` the tool does not load or warns about, and a secret name the repo reads that it does not declare. Only where the flake sets `std.secretspec.enable`, see [a repo's own keys](packaging/secrets.md). |
 
 Each check says what it refuses and how to fix it in its own output.
 
