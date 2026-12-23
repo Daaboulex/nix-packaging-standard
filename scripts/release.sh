@@ -137,6 +137,12 @@ eval_packages() {
     --apply 'builtins.mapAttrs (_: builtins.mapAttrs (_: p: p.drvPath))'
 }
 
+work=""
+keep_work=0
+remove_work() {
+  [ -z "$work" ] || [ "$keep_work" -eq 1 ] || rm -rf "$work"
+}
+
 refuse() {
   echo "release: $1" >&2
   exit 1
@@ -219,8 +225,8 @@ main() {
     refuse "could not read the CI runs of $sha"
   [ "$ci" = completed/success ] || refuse "CI on $sha is '${ci:-no run}', not completed/success"
 
-  local work
   work=$(mktemp -d -t std-release-XXXXXX)
+  trap remove_work EXIT
   mkdir -p "$work/std" "$work/clones" "$work/logs"
   git -C "$STD" archive "$sha" | tar -x -C "$work/std" || refuse "could not extract $sha"
   local release_url
@@ -327,6 +333,7 @@ main() {
 
   failed=${#failures[@]}
   if [ "$failed" -gt 0 ]; then
+    keep_work=1
     printf '\nFAILED %s consumer(s); logs in %s\n' "$failed" "$work/logs"
     printf '  %s\n' "${failures[@]}"
     exit 1
@@ -363,11 +370,9 @@ main() {
   if [ "$dry" -eq 1 ]; then
     echo
     echo "DRY RUN: nothing tagged or pushed."
-    rm -rf "$work"
     exit 0
   fi
   publish "$STD" "$version" "$msg" "$sha"
-  rm -rf "$work"
   echo
   echo "released $version: origin/release is $sha"
   if [ "$roll_needed" -eq 1 ]; then

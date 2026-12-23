@@ -5383,6 +5383,35 @@ check "the system with the repo's own check counts as built" "0" "$(grep -c "^FA
 check "the system with only the standard's checks is named as not built" "1" \
   "$(grep -c "^FAIL  halfbuilt: does not build $other (no real output) and has no platforms reason" "$d/log")"
 
+echo "Test 106: release.sh removes its work folder on every exit but a failed fleet check, whose logs it names"
+d="$WORK/t106"
+mkdir -p "$d/std" "$d/bin" "$d/tmp" "$d/repos" "$d/none"
+(cd "$standard_root" && git ls-files -z | xargs -0 tar -cf -) | tar -xf - -C "$d/std"
+(cd "$d/std" && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m fixture &&
+  git clone -q --bare . "$d/origin.git" && git remote add origin "$d/origin.git" && git fetch -q origin) >"$d/setup.log" 2>&1
+cat >"$d/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$1 $2" in
+"repo view") echo o/r ;;
+"run list") echo completed/success ;;
+*) exit 1 ;;
+esac
+SH
+chmod +x "$d/bin/gh"
+printf 'what it changes\n' >"$d/notes.md"
+released() {
+  (cd "$d" && PATH="$d/bin:$PATH" TMPDIR="$d/tmp" PKG_REPOS_DIR="$1" bash "$d/std/scripts/release.sh" v99.0.0 --notes "$d/notes.md" --dry-run >"$d/out" 2>&1)
+}
+released "$d/none"
+check "a release that finds no consumer is refused, after its work folder was made" "1 1" "$? $(grep -c '^release: no consumer found under ' "$d/out")"
+check "and leaves nothing in the temp directory" "0" "$(find "$d/tmp" -mindepth 1 -maxdepth 1 | wc -l)"
+mkdir -p "$d/repos/unreachable/.github"
+printf '{"upstream":{"type":"none"}}\n' >"$d/repos/unreachable/.github/update.json"
+(cd "$d/repos/unreachable" && git init -q && git remote add origin "$d/no-such-remote.git") >>"$d/setup.log" 2>&1
+released "$d/repos"
+check "a failed fleet check is refused and names the folder of its logs" "1 1" "$? $(grep -c "^FAILED 1 consumer(s); logs in $d/tmp/" "$d/out")"
+check "and keeps that consumer's log there" "1" "$(find "$d/tmp" -name unreachable.log | wc -l)"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"
