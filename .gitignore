@@ -1,6 +1,6 @@
-# Canonical .gitignore — Nix Packaging Standard.
-# Bootstrapped into each repo by sync.sh. A repo may append its own entries
-# below a "# repo-specific" marker; the entries above are the fleet baseline.
+# Canonical .gitignore of the Nix Packaging Standard.
+# sync.sh adds every line below that a repo lacks and takes out the lines it lists as retired;
+# std-devstate requires the lines above "# advisory". A repo appends its own lines at the end.
 
 # Build outputs
 result
@@ -13,21 +13,15 @@ result-*
 # git-hooks.nix generated config (a /nix/store symlink — never commit)
 .pre-commit-config.yaml
 
-# One assistant's own files and session leftovers -- never tracked (the no-tracked-ignored-files CI
+# An assistant's own files -- never tracked (the no-tracked-ignored-files CI
 # check fails if any are committed). AGENTS.md is not here: it is the tracked rules file.
 CLAUDE.md
 CLAUDE.local.md
 GEMINI.md
-AI-progress.json
-AI-tasks.json
-.session-handoff*.md
 .claude/
 .gemini/
 .codex/
 .cursor/
-.superpowers/
-.ai-context/
-.planning/
 
 # advisory -- bootstrapped by sync.sh, not enforced by std-devstate (below)
 # Caches

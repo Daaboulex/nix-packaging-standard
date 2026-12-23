@@ -135,7 +135,7 @@ jobs:
         if: steps.update.outputs.updated == 'true' || steps.update.outputs.exit_code == '1'
         run: |
           sha=$(git rev-parse HEAD)
-          git add -A ':!AI-*.json'
+          git add -A
           git diff --cached --binary > /tmp/candidate.patch
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Name a runner for every other declared system
@@ -368,7 +368,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             if push_log=$({ git checkout -B "$branch" &&
-              git add -A ':!AI-*.json' &&
+              git add -A &&
               git commit --allow-empty -m "chore(update): keep the failed attempt at $NEW_VERSION" \
                 -m "The checks failed. This branch holds what the updater wrote." \
                 -m "Test: none, the checks of this attempt failed" &&

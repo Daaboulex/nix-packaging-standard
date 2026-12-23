@@ -1813,6 +1813,13 @@ check "a repo is given no ignore line about the standard's own tree" "0" "$(grep
 printf '!tests/fixtures/consumer-stale/CLAUDE.md\n' >>"$d/plain/.gitignore"
 PKG_REPOS_DIR="$d" bash "$SYNC" plain >"$d/log"
 check "such a line an earlier release wrote is taken out again" "0" "$(grep -cxF '!tests/fixtures/consumer-stale/CLAUDE.md' "$d/plain/.gitignore")"
+printf '.planning/\nAI-tasks.json\n' >>"$d/plain/.gitignore"
+PKG_REPOS_DIR="$d" bash "$SYNC" --check plain >"$d/check.log"
+check "a line of one private setup that an earlier baseline carried is named as drift" "2" "$(grep -c 'still ignores' "$d/check.log")"
+PKG_REPOS_DIR="$d" bash "$SYNC" plain >"$d/log"
+check "such a line is taken out of the repo's ignore list" "0" "$(grep -cxE '\.planning/|AI-tasks\.json' "$d/plain/.gitignore")"
+check "the baseline gives a repo no such line" "0" "$(grep -cxE 'AI-progress\.json|AI-tasks\.json|\.session-handoff\*\.md|\.superpowers/|\.ai-context/|\.planning/' "$STD/.gitignore")"
+check "no workflow names a file of that setup" "0" "$(cat "$STD"/.github/workflows/*.yml "$STD"/callers/*.yml | grep -c 'AI-')"
 PKG_REPOS_DIR="$d" bash "$SYNC" --check plain custom firstparty >/dev/null
 check "a synced repo is in sync" "0" "$?"
 printf 'not json\n' >"$d/plain/.github/update.json"
