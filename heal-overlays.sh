@@ -5,8 +5,8 @@ set -uo pipefail
 #
 # EVERY temporary divergence from nixpkgs -- a regression bridge, a dependency
 # the packaged upstream needs but nixpkgs' package does not carry yet, or a
-# version pin -- lives in overlays/<name>.nix, one fix per file (mirrors the
-# main config's parts/overlays/_fixes convention), and carries a predicate that
+# version pin -- lives in overlays/<name>.nix, one fix per file,
+# and carries a predicate that
 # retires it:
 #
 #   {

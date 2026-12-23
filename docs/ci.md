@@ -1,0 +1,126 @@
+# CI, Update and Maintenance
+
+Three reusable workflows in `.github/workflows/`, called by every repo through its three callers.
+
+| Workflow | Runs on | Does | Writes to the default branch |
+|---|---|---|---|
+| CI, `package-ci.yml` | Every push, pull request and manual run | Evaluates every declared system, builds every check on a runner per system, checks the commit messages again. | Never |
+| Update, `package-update.yml` | The repo's `UPDATE_CADENCE` | Runs the [updater](updater.md), then builds the change on every other declared system. | The exact commit that was verified |
+| Maintenance, `package-maintenance.yml` | The repo's `MAINTENANCE_CADENCE` | Refreshes `flake.lock`, heals [temporary fixes](packaging/temporary-fixes.md), rehearses the update, builds every check on every declared system. | The lock and what was rewritten with it, only when every system is green |
+
+- Every job fetches the standard at the commit of the reusable workflow it runs, so a script and the workflow that calls it always come from one commit.
+- A fix to a workflow or a script reaches every repo on its next run once it is released. Nothing is copied into the repos.
+- The one exception is `update.sh`, which runs from the standard the repo's lock pins.
+- Update and Maintenance share one concurrency group, so the two writers of the default branch never push over each other.
+- The timeouts, cache sizes and retry delays are in the workflow files and are not repeated here.
+
+## What CI builds
+
+- A tracked file that `.gitignore` matches fails the run before anything is built.
+- A `.std/baseline` that grew against the base commit fails it too (`scripts/check-baselines-shrink.sh`).
+- Declared is built. A plan job names a runner for every system the flake declares checks on (`declared-runners.sh`), so no runner starts for a system the repo does not build.
+- A flake that does not evaluate fails the plan. It never reads as nothing declared.
+- Before the build, every declared system is evaluated with import from derivation forbidden (`evaluate-every-system.sh`). A check that reads a built file at evaluation passes on a store that holds the file and fails on any other; forbidden, it fails everywhere alike and names the file.
+- Every build goes through `build-checks.sh`, which sizes the evaluation to the machine's memory and names the machine on its first line.
+- A push builds only the checks whose derivation differs from the commit before it, when that commit is proven green (`scripts/checks-to-build.sh`). Every other run builds every check: a pull request, a manual run, and a push whose base is unknown, unproven or does not evaluate.
+- The lint check runs once per repo, not once per system: it reads the same files with the same rules on any architecture.
+- No binary cache token is needed: `cache.nixos.org` serves every unmodified dependency.
+
+## What a green run means
+
+CI builds, it does not run.
+
+- A runner has no GPU, no display and no KVM, so nothing that shows only when the program runs is exercised.
+- A green run means the outputs build, never that they work.
+- Turn each runtime failure you find into a static check in the same change.
+
+The one place a built binary runs on a runner is the Update verification (`verify.binary`, or a custom updater's smoke test).
+
+- Ubuntu's AppArmor refuses the unprivileged user namespace a `buildFHSEnv` wrapper needs, so `allow-user-namespaces.sh` lifts that limit before any job builds or verifies.
+- A verification added to an update path is proven on a runner, by dispatching the Update workflow once, before the change is called done.
+
+## A package CI cannot build
+
+A package whose closure no public cache holds and no free runner can build, such as a CUDA or ROCm toolchain:
+
+1. Expose it as `flake.packages.<system>`, a real build target, instead of `perSystem.packages`, which `base` would turn into a check.
+2. Gate it with `lib.drvEvalCheck`: CI proves the whole build graph evaluates.
+3. Build it elsewhere against a project cache, and name that substituter in the repo's README.
+
+`fleet-audit` lists every such package, so a green audit is never read as that build working.
+
+## Memory
+
+- Evaluation and builds share one budget (`within-build-budget.sh`): the Nix daemon and the step's command run in one systemd slice capped at the memory available when the step starts.
+- The kernel ends the largest process in the slice, and the runner lives. A hosted runner that ran out of memory would only report that it lost contact, with no log.
+- A build the kernel ended is classed `out-of-memory`. `retry-transient.sh` then runs the step again narrower: one build at a time, then one build on one core.
+- A run that passed only narrowed leaves a notice naming the width it fit at.
+- When a single build on one core is ended too, the run fails and says this runner cannot build it.
+
+## The store cache
+
+- The Nix store of each declared system is kept in the Actions cache, keyed by the system and a hash of `flake.lock` and every `*.nix` file.
+- Every build and verify job restores the newest one for its runner.
+- Only the Maintenance verify of the weekly refresh saves one, trimmed first: it builds every check of the refreshed lock, which is the store the week's runs restore.
+- The reason is [GitHub's cache limit](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching): past it the least recently used cache is evicted without a word, and a saved cache is never overwritten.
+
+## Maintenance, step by step
+
+1. `nix flake update`.
+2. The flake's `apps.<system>.after-lock-update`, when it declares one. A repo that pins something outside `flake.lock` rewrites it from the new lock there. The app may only rewrite tracked files.
+3. `follow-the-standard.sh`: the files a repo derives from the standard it pins, its own workflows' action pins and `docs/OPTIONS.md`.
+4. The heal probe of every temporary fix.
+5. Every declared system evaluated.
+6. A rehearsal of the update on a runner that restores no store, so every pinned source no cache holds is fetched from upstream.
+7. Every check built on a runner per declared system.
+8. One commit with the lock and everything rewritten with it, pushed only when all of it is green.
+
+- A refresh that changes no input and heals no fix pushes nothing. The rehearsal still runs.
+- Where the updater cannot be rehearsed, `fetch-uncached-sources.sh` fetches the pinned sources instead, for the runner's system only.
+
+## When a run fails
+
+- A failed Update or Maintenance run ends red and keeps one open issue, labelled `update-failed` or `maintenance` (`report-failure.sh`).
+- The first failing run files it. Every later failing run rewrites its title and body with the days since it opened, and comments only when the failure itself changes.
+- The next clean run closes it.
+- A failed Update also pushes a recovery branch, named in the issue.
+- Once a week the standard's own repo sweeps every consumer (`fleet-watch.yml`) and keeps one issue naming each repo with an open failure issue or a red or missing workflow.
+- A private repo past its included Actions minutes cannot report anything: GitHub starts no job. `fleet-audit` names such a run.
+
+### Failure classes
+
+The step that failed gives the class, and a line of the log may refine it (`classify-build-failure.sh`).
+
+| Class | Means |
+|---|---|
+| `eval-error` | The flake does not evaluate. |
+| `build-error` | A package failed to build. |
+| `check-error` | Only checks failed, no package. |
+| `updater-error` | The updater itself failed. |
+| `runner-error` | A setup step failed. |
+| `runner-lost` | A failed build or verify job sent no log. The report dispatches the run once more. |
+| `transient-infra` | A network, fetch or store race on the runner. Retried with a backoff inside the job's time budget. |
+| `out-of-memory` | The kernel ended a build that passed the memory budget. |
+| `source-not-found` | A pinned source is gone. The issue names its URL. |
+| `upstream-rerelease-hash-mismatch` | A pinned source's content changed under its version. |
+| `updater-missed-hash` | In an update, a hash the updater did not rewrite. |
+| `compile-error` | A compiler error in the packaged source. |
+| `sandbox-download` | The build tried to download inside the sandbox. |
+| `setup-hook-error` | A setup hook ended the build with its own message. |
+| `nixpkgs-package-drop` | A dependency is marked broken or unsupported in the new nixpkgs. |
+| `missing-python-dep`, `requirements-coverage` | A Python requirement is not in the environment. |
+| `python-metadata-version-mismatch` | A declared version differs from the wheel's. |
+| `substitution-pattern-drift` | A substitution's pattern no longer matches upstream's source. |
+| `import-from-derivation` | A check reads a built file at evaluation. |
+| `stalled` | A week of transient exits in a row. |
+| `unclassified` | A caller named no step. |
+
+The updater's own classes, such as `config-error`, `hash-extraction` and `verification-error`, are in [the updater](updater.md).
+
+## Running the same build locally
+
+```bash
+bash /path/to/nix-packaging-standard/build-checks.sh x86_64-linux
+```
+
+- On a host with binfmt emulation, `nix flake check` treats a foreign system as buildable and builds its checks under emulation. Build for the native system and let each system's runner prove its own.

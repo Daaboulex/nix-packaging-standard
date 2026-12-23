@@ -17,8 +17,8 @@
 #   --skip-nix   skip nix flake check entirely (fast structural pass)
 #
 # Scope: every dir under PKG_REPOS_DIR holding a .github/update.json is a
-# consumer. Repos without one (the standard itself, the private `site`
-# registry, the `Daaboulex` profile) are out of scope by construction. A repo
+# consumer. Repos without one (the standard itself, for one)
+# are out of scope by construction. A repo
 # with no git remote (an unpushed WIP) is audited locally and skipped remotely.
 #
 # Exit codes (tri-state, so a caller can tell certification from a fast scan
@@ -273,7 +273,7 @@ if [ "$DO_LOCAL" -eq 1 ]; then
     # carry no derivation, and overlay repos inherit meta (incl. license) from
     # the nixpkgs base they override, so a grep for `license =` false-fails both.
     # Accuracy is established out-of-band by the fleet license audit, not here.
-    # first-party discipline (the README convention, exactly): a repo IS
+    # first-party discipline (docs/adopt.md, exactly): a repo IS
     # first-party only when it has NO external upstream (upstream.type == none)
     # AND names the fleet owner as the upstream. A bare `none` with no owner is a
     # third-party pinned module/overlay; a fork/mirror that sets owner == the
@@ -299,8 +299,7 @@ if [ "$DO_LOCAL" -eq 1 ]; then
       fi
       # python first-party: the single-top-level-package gate must be WIRED
       # (std.lib.pythonSitePackagesCheck), not merely available -- a flat
-      # top-level module collides in any merged site-packages (README "Python
-      # apps: one top-level package").
+      # top-level module collides in any merged site-packages (docs/packaging/python.md).
       if [ -f "$dir/pyproject.toml" ] && ! grep -q 'pythonSitePackagesCheck' "$dir/flake.nix" 2>/dev/null; then
         red "$repo: python first-party repo does not wire std.lib.pythonSitePackagesCheck in flake.nix"
       fi
@@ -420,8 +419,8 @@ if [ "$DO_LOCAL" -eq 1 ]; then
 
   # --- documentation truth (documented .#outputs exist) ----------------------
   # A README that shows `nix build .#foo` / `.#foo` claims the flake produces an
-  # output `foo`; when it does not (openviking's `.#agfs`, yeetmouse's
-  # `.#yeetmouse-gui`) a copy-pasted command fails and the docs lie. Enumerate
+  # output `foo`; when it does not
+  # a copy-pasted command fails and the docs lie. Enumerate
   # the flake's real output attrs and red every documented local `.#<attr>` not
   # among them. Only local `.#` fragments are judged (unambiguously this flake);
   # nixpkgs and other-flake fragments carry no `.#` and are ignored. A structural
@@ -480,8 +479,8 @@ if [ "$DO_LOCAL" -eq 1 ]; then
   # --- temporary overlays (captured + heal-wired) ----------------------------
   # Every temporary divergence from nixpkgs -- a regression bridge, an added
   # dependency, a version pin -- is one { meta, predicate, overlay } fix per
-  # file in overlays/ (the standard's mirror of the main config's
-  # parts/overlays/_fixes). Each must be well-formed, carry EXACTLY ONE heal
+  # file in overlays/.
+  # Each must be well-formed, carry EXACTLY ONE heal
   # predicate (dropWhen for eval-visible, dropWhenBuilds for build-time-only),
   # and the repo must export overlays.probe (the composition WITHOUT fixes) for
   # the heal probe. Every live fix is NAMED here so a workaround can never hide;

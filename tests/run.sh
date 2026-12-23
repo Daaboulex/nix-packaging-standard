@@ -4045,13 +4045,13 @@ anchored tidy >"$d/tidy.section"
 check "a clone with nothing outside .devshell/ and the enforced names, and no worktree outside it, is not named" "0 1" \
   "$(grep -c '^FAIL' "$d/tidy.section") $(grep -c '^ok    tidy: ' "$d/tidy.section")"
 
-echo "Test 71: the head every repo carries names .devshell/work/ as the one scratch place, the standard's own CONTRIBUTING.md begins with that head, and the README names it too"
+echo "Test 71: the head every repo carries names .devshell/work/ as the one scratch place, the standard's own CONTRIBUTING.md begins with that head, and the dev state page names it too"
 head_bytes=$(wc -c <"$HEADS/CONTRIBUTING.md")
 check "heads/CONTRIBUTING.md names .devshell/work/ in one line" "1" "$(grep -cF '.devshell/work/' "$HEADS/CONTRIBUTING.md")"
 check "the standard's own CONTRIBUTING.md begins with that head" "yes" \
   "$(if [ "$(head -c "$head_bytes" "$standard_root/CONTRIBUTING.md")" = "$(cat "$HEADS/CONTRIBUTING.md")" ]; then echo yes; else echo no; fi)"
-check "the README names it as the scratch place" "1" "$(grep -c 'is the one scratch place' "$standard_root/README.md")"
-check "and says the temp folder lives on the runtime dir, which systemd sizes at 10 percent of RAM" "1" "$(grep -c 'systemd sizes at 10 percent of RAM' "$standard_root/README.md")"
+check "the dev state page names it as the scratch place" "1" "$(grep -c 'is the one scratch place' "$standard_root/docs/dev-state.md")"
+check "and says the temp folder lives on the runtime dir, which systemd sizes at 10 percent of RAM" "1" "$(grep -c 'systemd sizes at 10 percent of RAM' "$standard_root/docs/dev-state.md")"
 
 echo "Test 72: sourceContainsPatch builds only on a source that already carries the patch, and is no fixed-output derivation"
 d="$WORK/t72"
@@ -4364,18 +4364,14 @@ check "a plain nix build the kernel ended is out-of-memory, not the build-error 
 check "with no Killed line in the log, the evidence is Nix's reason" "out-of-memory | Reason: builder failed with exit code 137." \
   "$(classified "$d/reason.log" build-error)"
 check "in an update it is out-of-memory too" "out-of-memory" "$(classified --update "$d/plain.log" updater-error | sed 's/ |.*//')"
-readme_flat=$(tr '\n' ' ' <"$standard_root/README.md")
-check "the README names the class with what it means, and its evidence among the causes" "1 1" \
-  "$(grep -oF "\`out-of-memory\` when the kernel ended a build that passed the memory the run may use" <<<"$readme_flat" | wc -l) $(grep -oF "for \`out-of-memory\` the builder's \`Killed\` line" <<<"$readme_flat" | wc -l)"
+check "the CI page lists the class among the failure classes" "1" \
+  "$(grep -c "^| \`out-of-memory\` | " "$standard_root/docs/ci.md")"
 
-echo "Test 77: the README says what the memory budget is, that the kernel enforces it and what a run then reports, and lists within-build-budget.sh"
-ci_model=$(awk '/^## / { inside = ($0 == "## CI model") } inside' "$standard_root/README.md" | tr '\n' ' ')
-check "the CI model names the budget and what it holds" "1" \
-  "$(grep -oF "Evaluation and builds share one memory budget (\`within-build-budget.sh\`)" <<<"$ci_model" | wc -l)"
-check "it says the kernel enforces it, and what a build and an evaluation it ends then report" "1 1 1" \
-  "$(grep -oF 'The kernel enforces it' <<<"$ci_model" | wc -l) $(grep -oF "\`builder failed with exit code 137\`, which the report classes \`out-of-memory\`" <<<"$ci_model" | wc -l) $(grep -oF 'an evaluation it ends fails the step with exit code 137' <<<"$ci_model" | wc -l)"
-check "the scripts table has a row for within-build-budget.sh" "1" \
-  "$(grep -c "^| \`within-build-budget.sh\` | \*(run from here)\* | " "$standard_root/README.md")"
+echo "Test 77: the CI page says what the memory budget is and that the kernel enforces it"
+check "the CI page names the budget and the script that holds it" "1" \
+  "$(grep -cF "Evaluation and builds share one budget (\`within-build-budget.sh\`)" "$standard_root/docs/ci.md")"
+check "it says the kernel ends the largest process and a build it ended is classed out-of-memory" "1 1" \
+  "$(grep -cF 'The kernel ends the largest process in the slice' "$standard_root/docs/ci.md") $(grep -cF "A build the kernel ended is classed \`out-of-memory\`" "$standard_root/docs/ci.md")"
 
 echo "Test 78: a build the kernel ended runs again at once one step narrower, down to one build on one core, and the run names the width it fit at"
 d="$WORK/t78"

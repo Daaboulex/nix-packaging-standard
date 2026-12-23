@@ -1,0 +1,44 @@
+# `lib`
+
+Helpers a consumer reaches as `inputs.std.lib.<name>`.
+A helper is added when a repo needs it, and its arguments are read in `lib.nix`.
+
+## Checks for a module
+
+| Helper | For | What it proves |
+|---|---|---|
+| `nixosModuleCheck { nixpkgs, system, module, config?, overlays? }` | A repo that ships a NixOS module | The module evaluates in full, options, assertions and every `mkIf` path, without building the closure. `overlays` supplies the repo's overlay when the module names a package only the overlay holds. |
+| `homeModuleCheck { nixpkgs, home-manager, system, module, config?, overlays? }` | A repo that ships a Home Manager module | The same, with unfree packages allowed. |
+| `assertionRefusalCheck { pkgs, name, assertions, message }` | A module that must refuse a configuration | A failed assertion in `assertions` contains `message`. It reads the assertions alone, so a configuration that fails for another reason fails the test. |
+
+```nix
+checks.module-eval-nixos = inputs.std.lib.nixosModuleCheck {
+  inherit (inputs) nixpkgs;
+  inherit system;
+  overlays = [ self.overlays.default ];
+  module = ./module.nix;
+  config.programs.foo.enable = true;
+};
+```
+
+## Checks for a package
+
+| Helper | For | What it proves |
+|---|---|---|
+| `drvEvalCheck { pkgs, name?, drv }` | A package CI cannot build, see [CI](ci.md) | The whole build graph of `drv` evaluates. It passes trivially on a system `meta.platforms` excludes. |
+| `pristineBinaryCheck { pkgs, package, binaryPath, name? }` | A [prebuilt binary that reads its own file](packaging/prebuilt-binaries.md) | The installed binary is byte-identical to `package.src`. |
+| `pythonSitePackagesCheck { pkgs, drv, package, name? }` | A [first-party Python app](packaging/python.md) | The built output ships one top-level import package and its dist-info. |
+| `requirementsCoveredCheck { pkgs, env, src, file?, ignore? }` | A [Python env plus upstream source](packaging/python.md) | Every requirement in the source's requirements file is a distribution in the built env. |
+| `sourceContainsPatch { pkgs, src, patch }` | The heal predicate of a [temporary patch](packaging/temporary-fixes.md) | It builds only when the patch applies in reverse, which means the source already carries the change. It never builds the package. |
+
+## Building blocks
+
+| Helper | Kind | Use |
+|---|---|---|
+| `steamCompatTool` | function | Packages a prebuilt Proton build. See [Steam compatibility tools](packaging/steam-compat-tools.md). |
+| `patchAssertions` | shell text | Assertions for a `postPatch` that edits upstream source. See [changing upstream source](packaging/patching.md). |
+| `mkDevShell { pkgs, config } args` | function | A dev shell that cannot get the order of its hook wrong. See [dev state](dev-state.md). |
+| `devStateHook` | shell text | The exports that keep every tool's cache under `.devshell/`. `base` wires it into the default shell. |
+| `releaseUrl` | string | The one `inputs.std.url` every consumer declares. |
+| `failOpenPatterns` | list | The shell shapes `std-no-fail-open` refuses, each with a bad and a good example. |
+| `failOpenScan { lib, src } pattern` | function | The shell text that searches a tree for one of those patterns. It fails when the tree cannot be read. |

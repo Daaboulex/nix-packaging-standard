@@ -67,7 +67,7 @@ repo with the next release.
 
 Changing the standard:
 
-- A change here reaches every repo with the next release, so read the README section on the part
+- A change here reaches every repo with the next release, so read the page under `docs/` on the part
   you touch first.
 - A check is finished only when it has been seen to fail: it gets a fixture under `tests/fixtures`
   or a case in `tests/run.sh` that fails without it.

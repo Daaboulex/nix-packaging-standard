@@ -103,7 +103,7 @@ rec {
   # on or realizes the heavy closure. Pair it with exposing the package via
   # `flake.packages.<system>` (NOT `perSystem.packages`, which `base` auto-builds)
   # so CI eval-gates it instead of building; the real build happens off-CI against
-  # a project cache. See the README "declared == built" exception.
+  # a project cache. See docs/ci.md, "A package CI cannot build".
   drvEvalCheck =
     {
       pkgs,
@@ -210,8 +210,7 @@ rec {
   # global namespace shared by every package in a merged environment (a Nix
   # profile's buildEnv, a venv). A flat top-level module (cli.py, utils.py)
   # collides there with any other application shipping the same generic name
-  # and the whole profile fails to build on the conflict -- corecycler's flat
-  # cli.py vs hermes-agent's flat cli.py broke a home profile (2026-07-20).
+  # and the whole profile fails to build on the conflict.
   # Inspects the BUILT output (the ground truth a profile merges), not the
   # pyproject declaration: everything must live under the one declared package.
   pythonSitePackagesCheck =
@@ -314,7 +313,7 @@ rec {
   # longer existed -- plus two more that were no-ops by construction. nixpkgs'
   # substituteInPlace --replace-fail is the same idea; this is it for the edits
   # substituteInPlace cannot express. Prepend to postPatch, assert after every
-  # edit, and see the README for a worked example.
+  # edit, and see docs/packaging/patching.md.
   #
   # landed FILE FIXED LABEL       what the edit produces is now present
   # gone FILE FIXED LABEL         what the edit replaced is now absent

@@ -614,7 +614,7 @@
                 touch "$out"
               '';
 
-          checks.std-readme-tables-current =
+          checks.std-docs-tables-current =
             let
               hooks = lib.filterAttrs (_: hook: hook.enable or false) (
                 import ./flake-modules/hooks.nix {
@@ -629,9 +629,9 @@
                   lib.attrNames (lib.filterAttrs (_: hook: lib.elem stage (hook.stages or [ "pre-commit" ])) hooks)
                 );
             in
-            pkgs.runCommand "std-readme-tables-current"
+            pkgs.runCommand "std-docs-tables-current"
               {
-                readme = ./README.md;
+                page = ./docs/checks.md;
                 detections = (import ./flake-modules/detections.nix).table + "\n";
                 hooks = ''
                   | When | Hooks |
@@ -648,12 +648,12 @@
               ''
                 bad=0
                 current() {
-                  sed -n "/<!-- BEGIN generated:$1 -->/,/<!-- END generated:$1 -->/p" "$readme" | sed '1d;$d' > "in-readme-$1"
-                  if [ ! -s "in-readme-$1" ]; then
-                    echo "::error::README.md has no generated:$1 block"
+                  sed -n "/<!-- BEGIN generated:$1 -->/,/<!-- END generated:$1 -->/p" "$page" | sed '1d;$d' > "in-page-$1"
+                  if [ ! -s "in-page-$1" ]; then
+                    echo "::error::docs/checks.md has no generated:$1 block"
                     bad=1
-                  elif ! diff -u "in-readme-$1" "$2"; then
-                    echo "::error::the generated:$1 block in README.md is not what the code renders; replace it with: nix eval --raw .#checks.<system>.std-readme-tables-current.$1"
+                  elif ! diff -u "in-page-$1" "$2"; then
+                    echo "::error::the generated:$1 block in docs/checks.md is not what the code renders; replace it with: nix eval --raw .#checks.<system>.std-docs-tables-current.$1"
                     bad=1
                   fi
                 }
@@ -1384,29 +1384,27 @@
                 touch "$out"
               '';
 
-          # The README is the contract a consumer reads. Every check base
-          # provides, every lib helper and every synced file must be named in
-          # it, and the consumption example must follow the release branch,
-          # or the page reads as current
-          # while it is not.
-          checks.std-readme-names-every-surface =
-            pkgs.runCommand "std-readme-names-every-surface"
+          checks.std-docs-name-every-surface =
+            pkgs.runCommand "std-docs-name-every-surface"
               {
                 readme = ./README.md;
+                docs = ./docs;
                 base = ./flake-modules/base.nix;
                 hooks = ./flake-modules/hooks.nix;
                 detect = ./flake-modules/detect.nix;
                 optionReference = ./flake-modules/option-reference.nix;
                 libNames = builtins.attrNames (import ./lib.nix);
-                syncedPaths = builtins.attrNames (lib.importJSON ./synced-files.json);
+                syncedPaths = builtins.attrNames (
+                  lib.filterAttrs (_: source: source != null) (lib.importJSON ./synced-files.json)
+                );
               }
               ''
                 bad=0
                 want() {
-                  if grep -qE -- "\`(inputs\.)?(std\.lib\.)?$1(\`| |\{)" "$readme"; then
-                    echo "  ok   README names $1"
+                  if grep -qrE -- "\`(inputs\.)?(std\.lib\.)?$1(\`| |\{)" "$readme" "$docs"; then
+                    echo "  ok   the README or a page under docs/ names $1"
                   else
-                    echo "  FAIL README does not name $1 ($2)"
+                    echo "  FAIL neither the README nor a page under docs/ names $1 ($2)"
                     bad=1
                   fi
                 }
@@ -1417,7 +1415,7 @@
                   want "$n" "a std.lib helper"
                 done
                 for p in $syncedPaths; do
-                  want "$p" "a synced file"
+                  want "$p" "a file every repo carries"
                 done
                 if grep -qF '"${(import ./lib.nix).releaseUrl}"' "$readme"; then
                   echo "  ok   the consumption example follows the release branch"
