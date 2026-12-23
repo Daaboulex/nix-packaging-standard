@@ -31,7 +31,7 @@ Without `--execute` it is a dry run: each repo is bumped, synced and verified, t
 |---|---|
 | A directory under `PKG_REPOS_DIR` with a `.github/update.json` | Yes |
 | The same, with no git remote | Locally, and pushed nowhere |
-| Archived on GitHub | No: it is retired from the fleet |
+| [Dormant](rest.md), by its `update.json` or archived on GitHub | No: it is named as at rest |
 | Named on the command line | Only those |
 | Prepared on `testing` | With `--branch testing`, where that branch is checked out |
 

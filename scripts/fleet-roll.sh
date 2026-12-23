@@ -29,7 +29,7 @@ fleet-roll - adopt the standard's release branch head across every consumer repo
                  repo whose next release is prepared on testing.
   repo...        restrict to these repos (default: every consumer).
 
-Scope: every directory under PKG_REPOS_DIR holding a .github/update.json.
+Scope: every directory under PKG_REPOS_DIR holding a .github/update.json. A dormant one is named and left alone.
 A repo already following the release branch, locked to its head and in sync
 is reported and left alone. A repo with no git
 remote (an unpushed WIP) is rolled locally and pushed nowhere, the way
@@ -122,7 +122,7 @@ TAG=$(git -C "$STD" tag --points-at "$RELEASE_SHA" --list 'v*' | sort -V | tail 
 
 rolled=0
 skipped=0
-retired=0
+dormant=0
 failed=0
 declare -a FAILED_REPOS=()
 
@@ -252,11 +252,6 @@ foreign_flake() {
 EXPLICIT_TARGETS=0
 [ "${#TARGETS[@]}" -gt 0 ] && EXPLICIT_TARGETS=1
 
-if [ "${#TARGETS[@]}" -eq 0 ]; then
-  while IFS= read -r d; do TARGETS+=("$(basename "$d")"); done \
-    < <(find "$REPOS_DIR" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort)
-fi
-
 if [ "$EXPLICIT_TARGETS" -eq 1 ]; then
   declare -a MISSING=()
   for repo in "${TARGETS[@]}"; do
@@ -271,6 +266,14 @@ if [ "$EXPLICIT_TARGETS" -eq 1 ]; then
   fi
 fi
 
+FLEET=$(PKG_REPOS_DIR="$REPOS_DIR" bash "$STD/scripts/fleet-repos.sh" "${TARGETS[@]}") || {
+  echo "fleet-roll: could not list the fleet under $REPOS_DIR" >&2
+  exit 2
+}
+if [ "$EXPLICIT_TARGETS" -eq 0 ] && [ -n "$FLEET" ]; then
+  mapfile -t TARGETS < <(cut -f2 <<<"$FLEET")
+fi
+
 if [ "$EXECUTE" -eq 1 ]; then
   printf '== fleet-roll %s -- EXECUTE (commits and pushes) ==\n' "$TAG"
 else
@@ -281,13 +284,13 @@ for repo in "${TARGETS[@]}"; do
   dir="$REPOS_DIR/$repo"
   [ -e "$dir/.git" ] || continue
   [ -f "$dir/.github/update.json" ] || continue
-  IN_FLIGHT="$dir"
-  if command -v gh >/dev/null 2>&1 &&
-    [ "$(cd "$dir" && gh repo view --json isArchived --jq .isArchived 2>/dev/null)" = true ]; then
-    printf 'skip  %s: archived upstream, retired from the fleet\n' "$repo"
-    retired=$((retired + 1))
+  reason=$(awk -F'\t' -v r="$repo" '$1 == "dormant" && $2 == r { print $3 }' <<<"$FLEET")
+  if [ -n "$reason" ]; then
+    printf 'rest  %s: %s\n' "$repo" "$reason"
+    dormant=$((dormant + 1))
     continue
   fi
+  IN_FLIGHT="$dir"
 
   if [ -n "$(git -C "$dir" status --porcelain)" ]; then
     fail_repo "$repo" "working tree is not clean; refusing to roll over local work"
@@ -519,7 +522,7 @@ done
 IN_FLIGHT=""
 
 printf '\n== summary ==\n'
-printf 'rolled: %s   already at %s: %s   retired: %s   failed: %s\n' "$rolled" "$TAG" "$skipped" "$retired" "$failed"
+printf 'rolled: %s   already at %s: %s   dormant: %s   failed: %s\n' "$rolled" "$TAG" "$skipped" "$dormant" "$failed"
 if [ "$failed" -gt 0 ]; then
   printf 'failed repos: %s\n' "${FAILED_REPOS[*]}"
   exit 1

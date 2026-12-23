@@ -33,6 +33,7 @@ jobs:
       stopped: ${{ steps.stopped.outputs.stage }}
       stopped_class: ${{ steps.stopped.outputs.class }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the repository's update cadence
         id: cadence
         env:
@@ -48,10 +49,13 @@ jobs:
             exit 1
             ;;
           esac
+          if [ -f .github/update.json ] && dormant=$(jq -r '.dormant // empty' .github/update.json) && [ -n "$dormant" ]; then
+            run=no
+            echo "::notice::this repo is dormant: $dormant"
+          fi
           if [ "$EVENT" = workflow_dispatch ] || [ "$EVENT" = repository_dispatch ]; then run=yes; fi
           echo "cadence=$CADENCE dow=$dow event=$EVENT -> run=$run"
           echo "run=$run" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - &fetch-std
         name: Fetch the standard at the commit that defines this workflow
         env:

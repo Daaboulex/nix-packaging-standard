@@ -239,10 +239,17 @@ main() {
   local verified=0 failed=0 repo dir clone log s counted rc here s_built s_evaluated
   local -a failures=() skipped=()
   : >"$work/counts"
-  while IFS= read -r dir; do
-    repo=$(basename "$dir")
-    [ -e "$dir/.git" ] && [ -f "$dir/.github/update.json" ] || continue
-    [ "$dir" -ef "$STD" ] && continue
+  local fleet state reason
+  local -a resting=()
+  fleet=$(PKG_REPOS_DIR="$repos_dir" bash "$STD/scripts/fleet-repos.sh") || refuse "could not list the fleet under $repos_dir"
+  while IFS=$'\t' read -r state repo reason; do
+    [ -n "$repo" ] || continue
+    dir="$repos_dir/$repo"
+    if [ "$state" = dormant ]; then
+      resting+=("$repo")
+      echo "rest  $repo: $reason"
+      continue
+    fi
     if grep -qxF "$repo" <<<"$(printf '%s\n' "${skip[@]}")"; then
       skipped+=("$repo")
       echo "skip  $repo"
@@ -329,7 +336,7 @@ main() {
       verified=$((verified + 1))
       echo "ok    $repo"
     fi
-  done < <(find "$repos_dir" -maxdepth 1 -mindepth 1 -type d | sort)
+  done <<<"$fleet"
 
   failed=${#failures[@]}
   if [ "$failed" -gt 0 ]; then
@@ -352,6 +359,9 @@ main() {
     printf '%s\n' "$counts"
     if [ "${#skipped[@]}" -gt 0 ]; then
       printf '\nLeft out of the fleet check on request: %s\n' "${skipped[*]}"
+    fi
+    if [ "${#resting[@]}" -gt 0 ]; then
+      printf '\nDormant and not checked: %s\n' "${resting[*]}"
     fi
   } >"$msg"
   echo

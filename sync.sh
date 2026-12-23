@@ -37,6 +37,7 @@ if [ ${#targets[@]} -eq 0 ]; then
     < <(find "$REPOS_DIR" -maxdepth 1 -mindepth 1 -type d | sort)
 fi
 
+FLEET=$(PKG_REPOS_DIR="$REPOS_DIR" bash "$STD/scripts/fleet-repos.sh" --local "${targets[@]}")
 drift=0
 unmerged=0
 for repo in "${targets[@]}"; do
@@ -51,6 +52,11 @@ for repo in "${targets[@]}"; do
   }
   [ -f "$dir/.github/update.json" ] || {
     echo "skip   $repo (no update.json)"
+    continue
+  }
+  dormant=$(awk -F'\t' -v r="$repo" '$1 == "dormant" && $2 == r { print $3 }' <<<"$FLEET")
+  [ -z "$dormant" ] || {
+    echo "skip   $repo (dormant: $dormant)"
     continue
   }
   rtype=$(jq -r '.upstream.type // ""' "$dir/.github/update.json")

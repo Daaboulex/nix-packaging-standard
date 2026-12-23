@@ -33,8 +33,8 @@ The options are in the script's header.
 |---|---|
 | A directory under `PKG_REPOS_DIR` with a `.github/update.json` | Locally and on GitHub |
 | The same, with no git remote | Locally only |
-| On GitHub with a `.github/update.json`, not archived, and no clone | Red: no sync, roll or audit reaches it |
-| Archived on GitHub | No |
+| On GitHub with a `.github/update.json`, not dormant, and no clone | Red: no sync, roll or audit reaches it |
+| [Dormant](rest.md), by its `update.json` or archived on GitHub | No: it is named as at rest |
 | A repo with no `.github/update.json` | No |
 
 The fleet is what GitHub holds, not what happens to be cloned.

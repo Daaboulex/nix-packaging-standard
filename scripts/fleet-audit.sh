@@ -94,17 +94,33 @@ scratch=$(mktemp -d) || {
 trap 'rm -rf "$scratch"' EXIT
 
 # --- resolve the consumer set ------------------------------------------------
-declare -a CONSUMERS=()
+declare -a fleet_mode=()
+[ "$DO_REMOTE" -eq 1 ] || fleet_mode=(--local)
+FLEET=$(PKG_REPOS_DIR="$REPOS_DIR" bash "$STD/scripts/fleet-repos.sh" "${fleet_mode[@]}" "${TARGETS[@]}") || {
+  echo "fleet-audit: could not list the fleet under $REPOS_DIR" >&2
+  exit 2
+}
+declare -a CONSUMERS=() AT_REST=() candidates=()
 if [ "${#TARGETS[@]}" -gt 0 ]; then
-  for t in "${TARGETS[@]}"; do CONSUMERS+=("$t"); done
+  candidates=("${TARGETS[@]}")
 else
-  while IFS= read -r d; do
-    name="$(basename "$d")"
-    [ -f "$d/.github/update.json" ] && CONSUMERS+=("$name")
-  done < <(find "$REPOS_DIR" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort)
+  mapfile -t candidates < <(cut -f2 <<<"$FLEET")
+fi
+for name in "${candidates[@]}"; do
+  [ -n "$name" ] || continue
+  reason=$(awk -F'\t' -v r="$name" '$1 == "dormant" && $2 == r { print $3 }' <<<"$FLEET")
+  if [ -n "$reason" ]; then
+    AT_REST+=("$name: $reason")
+  else
+    CONSUMERS+=("$name")
+  fi
+done
+if [ "${#AT_REST[@]}" -gt 0 ]; then
+  hdr "at rest: a dormant repo is not audited"
+  printf 'rest  %s\n' "${AT_REST[@]}"
 fi
 [ "${#CONSUMERS[@]}" -gt 0 ] || {
-  echo "fleet-audit: no consumer repos (no .github/update.json) found under $REPOS_DIR" >&2
+  echo "fleet-audit: no active consumer repos (a clone with .github/update.json that is not dormant) found under $REPOS_DIR" >&2
   exit 2
 }
 
@@ -670,7 +686,7 @@ if [ "$DO_REMOTE" -eq 1 ]; then
       missing=""
       while IFS= read -r name; do
         [ -n "$name" ] || continue
-        if ! gh_try api "repos/$OWNER/$name/contents/.github/update.json" --jq '.name' >/dev/null; then
+        if ! remote_dormant=$(gh_try api "repos/$OWNER/$name/contents/.github/update.json" --jq '.content | gsub("\n"; "") | @base64d | fromjson | .dormant // ""'); then
           case "$(cat "$scratch/gh.log")" in
           *"Not Found"*) continue ;;
           *)
@@ -679,6 +695,7 @@ if [ "$DO_REMOTE" -eq 1 ]; then
             ;;
           esac
         fi
+        [ -z "$remote_dormant" ] || continue
         [ -f "$REPOS_DIR/$name/.github/update.json" ] || missing="$missing $name"
       done <<<"$remote_repos"
       if [ -z "$missing" ]; then

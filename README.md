@@ -64,6 +64,7 @@ The remaining steps are in [adopting the standard](docs/adopt.md).
 | Read an update or a failure | [The updater](docs/updater.md), [CI, Update and Maintenance](docs/ci.md) |
 | Keep tool state out of the home directory | [Dev state](docs/dev-state.md) |
 | Release the standard, roll it out, audit every repo | [Releasing](docs/fleet/release.md), [Rolling](docs/fleet/roll.md), [Auditing](docs/fleet/audit.md) |
+| Put a repo to rest, and wake it | [Resting a repo](docs/fleet/rest.md) |
 | Know why it is built this way | [Design](docs/DESIGN.md) |
 
 Packaging rules, one page each:

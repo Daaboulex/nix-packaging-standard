@@ -19,3 +19,4 @@ The decisions that shape the standard, each with its reason. What a part does is
 | A dev shell writes one ignored folder and never the home directory. | A clone can be deleted whole, and two clones never share state. |
 | An exception is a baseline entry that may only shrink. | A rule can start strict in a repo that already breaks it, and the debt cannot grow. |
 | A repo that cannot be built in CI is proven to evaluate and is named as unbuilt. | A green run must never read as a build that did not happen. |
+| A repo at rest says so in its own `update.json`, and one script lists the fleet. | The state travels with the clone, also one with no remote, and sits in git with its reason. Scripts that each decide the fleet for themselves can disagree. |

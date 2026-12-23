@@ -45,6 +45,11 @@
         }
       }
     },
+    "dormant": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The reason this repo is at rest. While it is set, scripts/fleet-repos.sh lists the repo as dormant: the roll, the audit, the release fleet check, sync.sh and the weekly watch name it and leave it alone, and a scheduled Update or Maintenance run ends at its gate. A run a person dispatches still runs. Remove the field to wake the repo."
+    },
     "upstream": {
       "type": "object",
       "required": [

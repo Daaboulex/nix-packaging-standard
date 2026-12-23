@@ -19,6 +19,10 @@ jobs:
       run: ${{ steps.c.outputs.run }}
       store: ${{ steps.c.outputs.store }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/update.json
+          sparse-checkout-cone-mode: false
       - name: Apply the repository's cadence
         id: c
         env:
@@ -35,6 +39,10 @@ jobs:
             exit 1
             ;;
           esac
+          if [ -f .github/update.json ] && dormant=$(jq -r '.dormant // empty' .github/update.json) && [ -n "$dormant" ]; then
+            run=no
+            echo "::notice::this repo is dormant: $dormant"
+          fi
           if [ "$EVENT" = workflow_dispatch ] || [ "$EVENT" = repository_dispatch ]; then run=yes; fi
           if [ "$dow" = 7 ]; then store=save; else store=restore; fi
           echo "cadence=$CADENCE dow=$dow event=$EVENT -> run=$run store=$store"

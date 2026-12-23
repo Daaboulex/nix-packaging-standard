@@ -12,6 +12,7 @@ Three reusable workflows in `.github/workflows/`, called by every repo through i
 - A fix to a workflow or a script reaches every repo on its next run once it is released. Nothing is copied into the repos.
 - The one exception is `update.sh`, which runs from the standard the repo's lock pins.
 - Update and Maintenance share one concurrency group, so the two writers of the default branch never push over each other.
+- A scheduled Update or Maintenance run of a [dormant](fleet/rest.md) repo ends at its gate, as on a day the cadence skips.
 - The timeouts, cache sizes and retry delays are in the workflow files and are not repeated here.
 
 ## What CI builds

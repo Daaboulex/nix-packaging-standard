@@ -26,6 +26,7 @@ jobs:
               username: owner, per_page: 100
             });
             const bad = [];
+            const dormant = [];
             for (const r of repos) {
               if (r.archived) continue;
               try {
@@ -37,6 +38,10 @@ jobs:
                 } catch (e) {
                   if (e.status === 404) continue;
                   throw e;
+                }
+                if (updateJson.dormant) {
+                  dormant.push(`${r.name}: ${updateJson.dormant}`);
+                  continue;
                 }
                 for (const label of ['update-failed', 'maintenance']) {
                   const issues = await github.rest.issues.listForRepo({
@@ -125,6 +130,7 @@ jobs:
               'Open failure issues, std inputs that do not follow the release branch, each required workflow on the default branch whose latest run that did work is not green or whose schedule stopped, and each repo the sweep could not read:',
               '',
               ...bad.map(b => `- ${b}`),
+              ...(dormant.length > 0 ? ['', 'Dormant, so not watched:', '', ...dormant.map(d => `- ${d}`)] : []),
               '',
               'Filed by the weekly Fleet CI watch (.github/workflows/fleet-watch.yml);',
               'it updates this issue each sweep and closes it when the fleet is clean.'

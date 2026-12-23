@@ -2959,6 +2959,12 @@ d="$WORK/t44"
 mkdir -p "$d/bin" "$d/repos" "$d/gh/repos/owner/std/branches"
 cat >"$d/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in
+"repo view "*" --json isArchived --jq .isArchived")
+  echo false
+  exit 0
+  ;;
+esac
 [ "$1" = api ] || exit 1
 shift
 expr=.
@@ -3058,9 +3064,9 @@ chmod +x "$d/streams-bin/gh"
 (cd "$d" && PATH="$d/streams-bin:$d/bin:$PATH" GH_STUB="$d/bin/gh" STREAMS_AT="$d/streams" TMPDIR="$d/tmp" GH_DATA="$d/gh" GH_OWNER=owner PKG_REPOS_DIR="$d/repos" \
   bash "$standard_root/scripts/fleet-audit.sh" --remote --skip-nix steady >"$d/log" 2>&1)
 tmp=$(cd "$d/tmp" && pwd -P)
-files=$(grep -c '^/' "$d/streams")
+files=$(grep '^/' "$d/streams" | grep -cvxF "$(cd "$d" && pwd -P)/log")
 under=$(grep -c "^$tmp/" "$d/streams")
-check "every file gh's errors go to is under the TMPDIR it was given, and nothing is left there" "1 0 0" \
+check "every file the audit makes for gh's errors is under the TMPDIR it was given, and nothing is left there" "1 0 0" \
   "$((files > 0)) $((files - under)) $(find "$d/tmp" -mindepth 1 | wc -l)"
 
 echo "Test 45: the fleet watch names a repo it could not read, sweeps on, and dates its issue"
@@ -3076,14 +3082,15 @@ const written = [];
 const github = {
   paginate: async () => [
     { name: 'unreadable', full_name: 'owner/unreadable', default_branch: 'main', archived: false },
-    { name: 'red', full_name: 'owner/red', default_branch: 'main', archived: false }
+    { name: 'red', full_name: 'owner/red', default_branch: 'main', archived: false },
+    { name: 'asleep', full_name: 'owner/asleep', default_branch: 'main', archived: false }
   ],
   rest: {
     repos: {
       listForUser: () => {},
-      getContent: async ({ path }) => content(path === 'flake.lock'
+      getContent: async ({ repo, path }) => content(path === 'flake.lock'
         ? { nodes: { std: { original: { ref: 'release' } } } }
-        : { upstream: { type: 'none' } })
+        : repo === 'asleep' ? { upstream: { type: 'none' }, dormant: 'kept for reference' } : { upstream: { type: 'none' } })
     },
     issues: {
       listForRepo: async () => ({ data: [] }),
@@ -3112,6 +3119,8 @@ check "one repo that cannot be read does not stop the sweep" "0 " "$? $(tr '\n' 
 check "it is named as unread, with the error" "1" "$(grep -c '^- unreadable: unread on this sweep (HTTP 502: Server Error)$' "$d/body")"
 check "and the sweep goes on to the next repo" "1" "$(grep -c '^- red: ci.yml = failure$' "$d/body")"
 check "the issue carries the time of its sweep" "1" "$(grep -cE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}' "$d/body")"
+check "a dormant repo is named as dormant with its reason, and nothing of it is read as red or missing" "1 0" \
+  "$(grep -c '^- asleep: kept for reference$' "$d/body") $(grep -c '^- asleep: .*=' "$d/body")"
 
 echo "Test 46: the reports name the step that failed, a job that sent no log is runner-lost, and that run is dispatched once more"
 mwf="$standard_root/.github/workflows/package-maintenance.yml"
@@ -3606,6 +3615,15 @@ mkdir -p "$d/bin" "$d/repos/corecycler/.github"
 cat >"$d/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$1 $2" in
+"repo view")
+  case "$*" in
+  *" --json isArchived --jq .isArchived") echo false ;;
+  *)
+    echo "gh: Not Found (HTTP 404)" >&2
+    exit 1
+    ;;
+  esac
+  ;;
 "run list")
   while [ $# -gt 0 ]; do
     [ "$1" = --workflow ] && wf=$2
@@ -5378,7 +5396,11 @@ NIX
 printf '{"upstream":{"type":"none"}}\n' >"$d/repos/halfbuilt/.github/update.json"
 (cd "$d/repos/halfbuilt" && git init -q && git add -A &&
   git -c user.name=t -c user.email=t@localhost commit -q -m fixture) >"$d/setup.log" 2>&1
-(cd "$d" && PKG_REPOS_DIR="$d/repos" bash "$standard_root/scripts/fleet-audit.sh" --local --no-build halfbuilt >"$d/log" 2>&1)
+mkdir -p "$d/repos/asleep/.github"
+printf '{"package":"asleep","upstream":{"type":"none"},"dormant":"kept for reference"}\n' >"$d/repos/asleep/.github/update.json"
+(cd "$d/repos/asleep" && git init -q) >>"$d/setup.log" 2>&1
+(cd "$d" && PKG_REPOS_DIR="$d/repos" bash "$standard_root/scripts/fleet-audit.sh" --local --no-build >"$d/log" 2>&1)
+check "the audit names a dormant repo as at rest and audits nothing of it" "1 0" "$(grep -c '^rest  asleep: kept for reference$' "$d/log") $(grep -cE '^(FAIL|warn|info|ok)  +asleep' "$d/log")"
 check "the system with the repo's own check counts as built" "0" "$(grep -c "^FAIL  halfbuilt: does not build $sys " "$d/log")"
 check "the system with only the standard's checks is named as not built" "1" \
   "$(grep -c "^FAIL  halfbuilt: does not build $other (no real output) and has no platforms reason" "$d/log")"
@@ -5408,9 +5430,13 @@ check "and leaves nothing in the temp directory" "0" "$(find "$d/tmp" -mindepth 
 mkdir -p "$d/repos/unreachable/.github"
 printf '{"upstream":{"type":"none"}}\n' >"$d/repos/unreachable/.github/update.json"
 (cd "$d/repos/unreachable" && git init -q && git remote add origin "$d/no-such-remote.git") >>"$d/setup.log" 2>&1
+mkdir -p "$d/repos/asleep/.github"
+printf '{"package":"asleep","upstream":{"type":"none"},"dormant":"kept for reference"}\n' >"$d/repos/asleep/.github/update.json"
+(cd "$d/repos/asleep" && git init -q) >>"$d/setup.log" 2>&1
 released "$d/repos"
 check "a failed fleet check is refused and names the folder of its logs" "1 1" "$? $(grep -c "^FAILED 1 consumer(s); logs in $d/tmp/" "$d/out")"
 check "and keeps that consumer's log there" "1" "$(find "$d/tmp" -name unreachable.log | wc -l)"
+check "the fleet check names a dormant repo as at rest and checks nothing of it" "1" "$(grep -c '^rest  asleep: kept for reference$' "$d/out")"
 
 echo "Test 107: fleet-roll.sh keeps every temp file in its one log folder, and removes that folder on every exit that names no failed repo"
 d="$WORK/t107"
@@ -5431,6 +5457,82 @@ check "and leaves nothing in the temp directory" "0" "$(find "$d/tmp" -mindepth 
   find "$d/tmp" -mindepth 1 -maxdepth 1 | wc -l >"$d/strays"
 )
 check "classifying a failed build leaves no file outside the log folder" "0" "$(cat "$d/strays")"
+(cd "$d/std" && git init -q --bare "$d/released.git" && git remote set-url origin "$d/released.git" && git update-ref -d refs/remotes/origin/release &&
+  git branch -q -f release main && git tag v0.0.2 main && git push -q origin main release v0.0.2) >>"$d/setup.log" 2>&1
+mkdir -p "$d/fleet/asleep/.github"
+printf '{"package":"asleep","upstream":{"type":"none"},"dormant":"kept for reference"}\n' >"$d/fleet/asleep/.github/update.json"
+(cd "$d/fleet/asleep" && git init -q) >>"$d/setup.log" 2>&1
+(cd "$d" && TMPDIR="$d/tmp" PKG_REPOS_DIR="$d/fleet" bash "$d/std/scripts/fleet-roll.sh" >"$d/roll.out" 2>&1)
+check "a roll names a dormant repo as at rest, counts it and touches nothing of it" "0 1 1 ?? .github/" \
+  "$? $(grep -c '^rest  asleep: kept for reference$' "$d/roll.out") $(grep -c 'dormant: 1 ' "$d/roll.out") $(git -C "$d/fleet/asleep" status --porcelain)"
+
+echo "Test 108: one script lists the fleet and says which repos are dormant, by the field in update.json or by GitHub's archive flag"
+d="$WORK/t108"
+mkdir -p "$d/bin" "$d/repos"
+consumer() {
+  mkdir -p "$d/repos/$1/.github"
+  printf '%s\n' "$2" >"$d/repos/$1/.github/update.json"
+  (cd "$d/repos/$1" && git init -q && { [ -z "${3:-}" ] || git remote add origin "$3"; }) >>"$d/setup.log" 2>&1
+}
+consumer awake '{"package":"a","upstream":{"type":"none"}}'
+consumer asleep '{"package":"b","upstream":{"type":"none"},"dormant":"kept for reference"}' https://github.com/o/asleep.git
+consumer shelved '{"package":"c","upstream":{"type":"none"}}' https://github.com/o/shelved.git
+consumer busy '{"package":"d","upstream":{"type":"none"}}' git@github.com:o/busy.git
+consumer broken '{'
+mkdir -p "$d/repos/notes" "$d/repos/unversioned/.github"
+(cd "$d/repos/notes" && git init -q) >>"$d/setup.log" 2>&1
+printf '{"package":"e","upstream":{"type":"none"}}\n' >"$d/repos/unversioned/.github/update.json"
+cat >"$d/bin/gh" <<SH
+#!/usr/bin/env bash
+echo "\$*" >>"$d/gh.calls"
+[ -z "\${GH_DOWN:-}" ] || { echo "gh: could not reach the forge" >&2; exit 1; }
+case "\$*" in
+"repo view "*shelved*" --json isArchived --jq .isArchived") echo true ;;
+"repo view "*" --json isArchived --jq .isArchived") echo false ;;
+*) exit 1 ;;
+esac
+SH
+chmod +x "$d/bin/gh"
+fleet() {
+  : >"$d/gh.calls"
+  PATH="$d/bin:$PATH" PKG_REPOS_DIR="$d/repos" bash "$standard_root/scripts/fleet-repos.sh" "$@" >"$d/out" 2>"$d/err"
+}
+fleet
+check "every clone with an update.json is listed once with its state, and nothing else is" \
+  "0 dormant asleep kept for reference|active awake |active broken |active busy |dormant shelved archived on GitHub|" \
+  "$? $(tr '\t' ' ' <"$d/out" | tr '\n' '|')"
+check "GitHub is asked only about a repo it hosts that the field left active" "2" "$(wc -l <"$d/gh.calls")"
+check "an update.json that does not parse cannot say dormant, and that is said" "1" "$(grep -c 'broken/.github/update.json does not parse' "$d/err")"
+fleet --local
+check "--local asks GitHub nothing and goes by the field alone" "0 0 active" "$? $(wc -l <"$d/gh.calls") $(awk -F'\t' '$2 == "shelved" { print $1 }' "$d/out")"
+GH_DOWN=1 fleet
+check "a forge that does not answer fails the list, naming the repo and --local" "1 1" "$? $(grep -c 'could not ask GitHub whether busy is archived; --local asks nothing' "$d/err")"
+
+echo "Test 109: the sync, the two schedule gates and the schema know a dormant repo"
+PKG_REPOS_DIR="$d/repos" bash "$SYNC" --check asleep >"$d/sync.log" 2>&1
+check "sync.sh leaves a dormant repo alone and says so" "0 1" "$? $(grep -c '^skip   asleep (dormant: kept for reference)$' "$d/sync.log")"
+step_body() {
+  awk -v name="$1" '$0 == "      - name: " name { f = 1 } f && /^ +run: \|$/ { r = 1; next } r && $0 != "" && $0 !~ /^          / { exit } r { sub(/^          /, ""); print }' "$2"
+}
+step_body "Apply the repository's update cadence" "$standard_root/.github/workflows/package-update.yml" >"$d/update-gate.sh"
+step_body "Apply the repository's cadence" "$standard_root/.github/workflows/package-maintenance.yml" >"$d/maintenance-gate.sh"
+gated() {
+  : >"$d/gate.out"
+  (cd "$d/repos/$1" && CADENCE=daily EVENT=$2 GITHUB_OUTPUT="$d/gate.out" bash "$d/$3-gate.sh" >"$d/gate.log" 2>&1)
+  printf '%s %s' "$?" "$(sed -n 's/^run=//p' "$d/gate.out")"
+}
+for gate in update maintenance; do
+  check "the $gate gate ends a scheduled run of a dormant repo" "0 no" "$(gated asleep schedule $gate)"
+  check "and says why" "1" "$(grep -c 'dormant: kept for reference' "$d/gate.log")"
+  check "the $gate gate runs a dormant repo that a person dispatched" "0 yes" "$(gated asleep workflow_dispatch $gate)"
+  check "the $gate gate runs a scheduled run of an active repo" "0 yes" "$(gated awake schedule $gate)"
+done
+check "the Update job has the repo's files before its gate reads them" "checkout first" \
+  "$(awk '/^      - uses: actions\/checkout@/ && !seen { print "checkout first"; seen = 1 } /- name: Apply the repository.s update cadence$/ && !seen { print "gate first"; seen = 1 }' "$standard_root/.github/workflows/package-update.yml")"
+check "the Maintenance gate job fetches the one file it reads" "1" \
+  "$(awk '/^  gate:$/ { f = 1; next } f && /^  [a-z]+:$/ { f = 0 } f' "$standard_root/.github/workflows/package-maintenance.yml" | grep -c 'sparse-checkout: .github/update.json')"
+check "the schema holds dormant to a reason" "string 1" "$(jq -r '.properties.dormant | "\(.type) \(.minLength)"' "$standard_root/update.schema.json")"
+check "a config pattern with the field is among those CI holds to the schema" "kept for reference" "$(jq -r '.dormant' "$standard_root/tests/configs/dormant.json" 2>&1)"
 
 echo
 echo "------------------------------------------"
