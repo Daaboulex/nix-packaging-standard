@@ -13,6 +13,7 @@ A `custom` repo's own `scripts/update.sh` holds to the same contract.
 | 2 | The fetch of upstream's newest version failed after its retries. | Files nothing and tries again on the next run. |
 
 - The updater does not tell a host that is down from a source that moved: every failed fetch is exit 2, a 404 included.
+- `nix-update` does the update for a repo that declares `hashes`, keeps the `literal` scheme and the default `tagFilter`, and sets none of `variantAssets`, `pythonRequirements`, `majorPattern` and `trackOnly`. The updater does every other repo itself.
 - Where `nix-update` does the update, its failure for any reason is exit 1 with `updater-error`.
 - The workflow counts consecutive exit-2 runs and files a week of them as `update-failed` with `error_type: stalled`, so a permanent failure cannot hide behind the transient exit.
 

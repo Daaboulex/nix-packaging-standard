@@ -439,12 +439,14 @@ fi
 # repo. The fleet-specific modes handled below do what nix-update cannot and
 # keep the full path: variantAssets (multi-arch prebuilt), pythonRequirements
 # (env+source), the unstable-date / rev-only version schemes, a tagFilter
-# namespace, and trackOnly. A plain repo is the shim: nix-update, then the
+# namespace, majorPattern (the outgoing major is pinned before the version
+# moves) and trackOnly. A plain repo is the shim: nix-update, then the
 # same verification chain. NIX_UPDATE lets the test suite stub the tool.
+MAJOR_PATTERN=$(echo "$CONFIG" | jq -r '.majorPattern // empty')
 NIX_UPDATE=${NIX_UPDATE:-"nix run --inputs-from . nixpkgs#nix-update --"}
 if [ -z "$VARIANT_ASSETS" ] && [ "$TRACK_ONLY" != "true" ] &&
   [ -z "$PYREQ_FILE" ] && [ "$VERSION_SCHEME" = "literal" ] &&
-  [ "$TAG_FILTER" = ".*" ] && [ "$DECLARED_HASHES" -gt 0 ]; then
+  [ "$TAG_FILTER" = ".*" ] && [ -z "$MAJOR_PATTERN" ] && [ "$DECLARED_HASHES" -gt 0 ]; then
   log "Standard case: delegating detection + hashes to nix-update"
   # --override-filename points nix-update at the file that holds the version
   # literal: by default it rewrites the file that defines the package, and a
@@ -885,7 +887,6 @@ output "updated" "true"
 # release leaving the rolling block is copied into the pins block first, so
 # the v<major> channel keeps resolving with no hand edit. Both blocks are
 # marker-delimited in versionFile, the way the variants block is.
-MAJOR_PATTERN=$(echo "$CONFIG" | jq -r '.majorPattern // empty')
 if [ -n "$MAJOR_PATTERN" ] && [ "$WRITE_VERSION" -eq 1 ] && [ "$MODE" != rehearse ]; then
   major_of() { printf '%s\n' "$1" | sed -nE "s|^${MAJOR_PATTERN}\$|\\1|p"; }
   CUR_MAJOR=$(major_of "$CURRENT_VERSION")

@@ -2476,6 +2476,41 @@ check "missing markers exit 1" "1" "$RC"
 check "error_type config-error" "config-error" "$(get "$d" error_type)"
 check "sources.nix was not rewritten" "GE-Proton10-34" "$(sed -nE 's/^  version = "(.*)";$/\1/p' "$d/sources.nix")"
 
+echo "Test 32d: majorPattern keeps a repo on the updater's own path, where nix-update would move it to the new major and pin nothing"
+d="$WORK/t32d"
+mkdir -p "$d/.github"
+cat >"$d/.github/update.json" <<'JSON'
+{ "package": "umu",
+  "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
+  "packageFile": "sources.nix", "majorPattern": "GE-Proton([0-9]+)-.*",
+  "hashes": [ "hashX64" ], "verify": { "check": "eval" } }
+JSON
+cat >"$d/sources.nix" <<'NIX'
+{
+  # std:rolling-begin
+  version = "GE-Proton10-34";
+  hashX64 = "sha256-OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDA=";
+  # std:rolling-end
+  pins = {
+    # std:pins-begin
+    # std:pins-end
+  };
+}
+NIX
+cat >"$BIN/fake-nix-update-major" <<'SH'
+#!/usr/bin/env bash
+: >.nix-update-ran
+sed -i 's/version = "GE-Proton10-34"/version = "GE-Proton11-2"/' sources.nix
+SH
+chmod +x "$BIN/fake-nix-update-major"
+STUB_CURL_FILE="$FIXTURES/ge-releases.json" STUB_NIX_MISMATCH="$WORK/mismatch31.txt" NIX_UPDATE="fake-nix-update-major" run_update "$d"
+check "the update exits 0" "0" "$RC"
+check "nix-update is not handed the repo" "absent" "$([ -e "$d/.nix-update-ran" ] && echo present || echo absent)"
+check "latest moved to the new major" "GE-Proton11-2" "$(get "$d" new_version)"
+check "the outgoing release is reported pinned" "GE-Proton10-34" "$(get "$d" pinned)"
+check "the pin carries the outgoing hash" "1" "$(grep -c '^      hashX64 = "sha256-OLDOLD' "$d/sources.nix")"
+check "the rolling hash took the new value" "1" "$(grep -c "^  hashX64 = \"$NEWHASH\";" "$d/sources.nix")"
+
 echo "Test 33: fleet-roll reinstalls a missing pre-commit hook whose config link is already current"
 d="$WORK/t33"
 mkdir -p "$d/bin" "$d/repo/.git/hooks"
