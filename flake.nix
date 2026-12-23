@@ -125,14 +125,10 @@
             pkgs.runCommand "std-every-job-has-a-timeout"
               {
                 nativeBuildInputs = [ pkgs.yq-go ];
-                workflows = [
-                  ./.github/workflows/package-ci.yml
-                  ./.github/workflows/package-update.yml
-                  ./.github/workflows/package-maintenance.yml
-                ];
+                workflows = lib.filesystem.listFilesRecursive ./.github/workflows;
               }
               ''
-                unbounded() { yq -r '.jobs | to_entries | map(select(.value["timeout-minutes"] == null)) | .[].key' "$1"; }
+                unbounded() { yq -r '.jobs | to_entries | map(select(.value["timeout-minutes"] == null and .value.uses == null)) | .[].key' "$1"; }
                 bad=0
                 for w in $workflows; do
                   missing=$(unbounded "$w")
@@ -141,7 +137,7 @@
                     bad=1
                   fi
                 done
-                printf 'jobs:\n  bounded:\n    timeout-minutes: 5\n  open:\n    runs-on: x\n' > twin.yml
+                printf 'jobs:\n  bounded:\n    timeout-minutes: 5\n  open:\n    runs-on: x\n  called:\n    uses: ./x.yml\n' > twin.yml
                 if [ "$(unbounded twin.yml)" != open ]; then
                   echo "  FAIL the check does not name the unbounded job of its twin, so it proves nothing"
                   bad=1
