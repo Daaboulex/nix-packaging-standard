@@ -4837,7 +4837,9 @@ printf '{ outputs = _: { }; }\n' >"$d/repo/flake.nix"
 if command -v nix >/dev/null 2>&1; then
   (cd "$d/repo" && bash "$standard_root/follow-the-standard.sh" >"$d/out" 2>&1)
   check "following the standard succeeds in a repo with no option reference" "0" "$?"
-  check "and moves the stale pin of its own workflow" "1" "$(grep -c 'determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3' "$d/repo/.github/workflows/own.yml")"
+  check "and moves the stale pin of its own workflow to the pin the standard's workflows carry" \
+    "$(grep -rhoE -m1 'uses: DeterminateSystems/determinate-nix-action@[0-9a-f]{40} # [^ ]+' "$standard_root/.github/workflows" | head -1)" \
+    "$(grep -oE 'uses: .*' "$d/repo/.github/workflows/own.yml")"
   check "and says so" "1" "$(grep -c '^follow-the-standard: moved' "$d/out")"
 fi
 
