@@ -342,8 +342,8 @@ if [ "$DO_LOCAL" -eq 1 ]; then
           fi
         done < <(jq -r '.platforms // {} | keys[]' "$uj" 2>/dev/null)
         # "Supports arch" == builds a REAL output there: a package or module/repo
-        # check, NOT the per-system boilerplate base emits for every declared
-        # system (std-conformance, std-update-json, pre-commit). So declaring an
+        # check, NOT what base emits for every declared system: the pre-commit
+        # check and every check marked definedByTheStandard. So declaring an
         # arch in `systems` while building nothing real on it is NOT support -- it
         # needs a documented drop reason, same as not declaring it. This is what
         # keeps per-package meta.platforms filtering honest.
@@ -351,7 +351,7 @@ if [ "$DO_LOCAL" -eq 1 ]; then
         for arch in "${CANON[@]}"; do
           reason="$(jq -r --arg a "$arch" '.platforms[$a] // ""' "$uj" 2>/dev/null)"
           real="$(nix eval --json "$dir#checks.$arch" --apply \
-            'cs: builtins.length (builtins.filter (n: n != "std-conformance" && n != "std-update-json" && n != "pre-commit") (builtins.attrNames cs))' \
+            'cs: builtins.length (builtins.filter (c: !(c.definedByTheStandard or false)) (builtins.attrValues (removeAttrs cs [ "pre-commit" ])))' \
             2>/dev/null)"
           if [ -n "$real" ] && [ "$real" -gt 0 ] 2>/dev/null; then
             built_arches="$built_arches $arch"

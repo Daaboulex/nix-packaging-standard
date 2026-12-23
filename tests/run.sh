@@ -5318,6 +5318,43 @@ printf 'fix\n\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n \n-b\n+c\n' >"$d/consumer
 (cd "$d/consumer" && nix build --no-link ".#checks.$sys.pre-commit") >"$d/build.log" 2>&1
 check "the commit hooks pass a patch whose blank context line is a single space" "0" "$?"
 
+echo "Test 105: fleet-audit counts a system as built only where the repo defines a check of its own, not on the checks the standard adds to every system"
+d="$WORK/t105"
+mkdir -p "$d/repos/halfbuilt/.github"
+sys=$(nix eval --impure --raw --expr 'builtins.currentSystem')
+other=$(nix eval --raw "$standard_root#formatter" --apply "f: builtins.head (builtins.filter (s: s != \"$sys\") (builtins.attrNames f))" 2>"$d/supported.log")
+cat >"$d/repos/halfbuilt/flake.nix" <<NIX
+{
+  inputs = {
+    std.url = "git+file://$standard_root?shallow=1";
+    nixpkgs.follows = "std/nixpkgs";
+    flake-parts.follows = "std/flake-parts";
+    git-hooks.follows = "std/git-hooks";
+  };
+  outputs =
+    inputs:
+    inputs.flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = [
+        "$sys"
+        "$other"
+      ];
+      imports = [ inputs.std.flakeModules.base ];
+      perSystem =
+        { pkgs, system, ... }:
+        {
+          checks = pkgs.lib.optionalAttrs (system == "$sys") { own = pkgs.emptyFile; };
+        };
+    };
+}
+NIX
+printf '{"upstream":{"type":"none"}}\n' >"$d/repos/halfbuilt/.github/update.json"
+(cd "$d/repos/halfbuilt" && git init -q && git add -A &&
+  git -c user.name=t -c user.email=t@localhost commit -q -m fixture) >"$d/setup.log" 2>&1
+(cd "$d" && PKG_REPOS_DIR="$d/repos" bash "$standard_root/scripts/fleet-audit.sh" --local --no-build halfbuilt >"$d/log" 2>&1)
+check "the system with the repo's own check counts as built" "0" "$(grep -c "^FAIL  halfbuilt: does not build $sys " "$d/log")"
+check "the system with only the standard's checks is named as not built" "1" \
+  "$(grep -c "^FAIL  halfbuilt: does not build $other (no real output) and has no platforms reason" "$d/log")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"
