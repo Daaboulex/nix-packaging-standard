@@ -54,7 +54,7 @@ Rendered from `flake-modules/hooks.nix`:
 | Hook | Note |
 |---|---|
 | `std-hooks-current` | Runs before every other hook and refuses a checkout whose installed hook config is not the one the tree declares. See [dev state](dev-state.md). |
-| `std-home-proof` | Proves at the push that the dev shell and the hooks write nothing outside `.devshell/`. See [dev state](dev-state.md). |
+| `std-home-proof` | Proves at the push that the dev shell and the hooks, run inside the shell and outside it, write nothing outside `.devshell/`. See [dev state](dev-state.md). |
 | `check-commit-message`, `check-pushed-commits` | See [conventions](conventions.md#commit-messages). |
 
 A repo changes a hook in its own `perSystem`, never by patching the standard. See [adopting the standard](adopt.md#extending-the-standard-in-a-repo).

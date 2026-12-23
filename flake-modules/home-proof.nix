@@ -12,7 +12,7 @@ pkgs.writeShellApplication {
     probe=$(mktemp -d "$root/.devshell/home-proof.XXXXXX")
     trap 'rm -rf "$probe"' EXIT
     git clone -q --local --no-hardlinks "$root" "$probe/repo"
-    mkdir -p "$probe/home" "$probe/tmp" "$probe/run"
+    mkdir -p "$probe/home" "$probe/outside" "$probe/tmp" "$probe/run"
     flake="$probe/repo"
     ref=$(sed -n 's/^use flake \([^ ]*\).*/\1/p' "$root/.envrc" 2>/dev/null | head -1)
     case "$ref" in
@@ -29,10 +29,15 @@ pkgs.writeShellApplication {
           nix develop "$flake" -c "$@"
       )
     }
+    outside_shell() {
+      (
+        cd "$probe/repo" && env -i HOME="$probe/outside" TMPDIR="$probe/tmp" XDG_RUNTIME_DIR="$probe/run" USER="''${USER:-user}" LOGNAME="''${USER:-user}" PATH="$PATH" TERM=dumb "$@"
+      )
+    }
     leftovers() {
-      local did=$1 they=$2 written left ran status stray linked
+      local did=$1 they=$2 home=$3 pin=$4 own=$5 written left ran status stray linked
       local hook_tmp=()
-      written=$(cd "$probe/home" && find . -mindepth 1 \
+      written=$(cd "$home" && find . -mindepth 1 -not -path "./$own" -not -path "./$own/*" \
         -not -path './.cache/nix*' -not -path './.local/state/nix*' -not -path './.local/share/nix*' -not -path './.config/nix*' \
         -not -path './.cache' -not -path './.local' -not -path './.local/state' -not -path './.local/share' -not -path './.config' | sort)
       left=$(cd "$probe/tmp" && find . -mindepth 1 \( -path './nix-develop-*' -o -path './nix-shell.*' \) -prune -o -print | sort)
@@ -51,7 +56,7 @@ pkgs.writeShellApplication {
         done <<<"$status"
       )
       if [ -n "$written" ]; then
-        echo "std-home-proof: $did in a fresh clone with an empty HOME, and $they wrote there; pin each tool into .devshell:"
+        echo "std-home-proof: $did in a fresh clone with an empty HOME, and $they wrote there; $pin:"
         echo "$written"
       fi
       if [ -n "$left" ]; then
@@ -63,13 +68,14 @@ pkgs.writeShellApplication {
         echo "$ran"
       fi
       if [ -n "$stray" ]; then
-        echo "std-home-proof: $did in a fresh clone, and $they left this untracked or ignored beside .devshell/ and .pre-commit-config.yaml; pin each tool into .devshell:"
+        echo "std-home-proof: $did in a fresh clone, and $they left this untracked or ignored beside .devshell/ and .pre-commit-config.yaml; $pin:"
         echo "$stray"
       fi
       found="$written$left$ran$stray"
     }
+    in_the_shell="pin each tool into .devshell"
     in_shell true
-    leftovers "entered the dev shell" it
+    leftovers "entered the dev shell" it "$probe/home" "$in_the_shell" .no-state-of-its-own
     if [ -n "$found" ]; then
       exit 1
     fi
@@ -80,10 +86,21 @@ pkgs.writeShellApplication {
       echo "std-home-proof: the hooks a commit runs failed over every file of the fresh clone, as above"
       exit 1
     fi
-    leftovers "ran the hooks a commit runs over every file" they
+    leftovers "ran the hooks a commit runs over every file" they "$probe/home" "$in_the_shell" .no-state-of-its-own
     if [ -n "$found" ]; then
       exit 1
     fi
     echo "std-home-proof: then ran the hooks a commit runs over every file of the clone, and they too wrote nothing in HOME and left nothing in TMPDIR, the runtime dir or the clone beside those"
+    tool_state=.cache/$(basename ${hookTool})
+    if ! outside_shell ${hookTool} run --all-files --config .pre-commit-config.yaml --hook-stage pre-commit >"$probe/outside.log" 2>&1; then
+      cat "$probe/outside.log"
+      echo "std-home-proof: the hooks a commit runs failed outside the dev shell, with none of its variables, as above"
+      exit 1
+    fi
+    leftovers "ran the same hooks outside the dev shell" they "$probe/outside" "a commit made outside the dev shell has none of its variables, so pin each tool in its own config file" "$tool_state"
+    if [ -n "$found" ]; then
+      exit 1
+    fi
+    echo "std-home-proof: then ran the same hooks outside the dev shell, with none of its variables, and they wrote nothing in the home beside the hook tool's own $tool_state, and left nothing in TMPDIR, the runtime dir or the clone beside those"
   '';
 }

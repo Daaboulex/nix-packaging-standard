@@ -3946,11 +3946,23 @@ develop*)
   t="${TMPDIR:-${0%/bin/nix}/inherited}"
   mkdir -p "$t/nix-develop-1-0" "$t/nix-shell.AbCdEf"
   : >"$t/nix-develop-1-0/.attrs.sh"
+  ln -sfn "${0%/bin/nix}/hooks.yaml" .pre-commit-config.yaml
   if [ -e "${0%/bin/nix}/stray" ]; then : >"$t/left-by-the-shell"; fi
   ;;
 esac
 SH
 chmod +x "$d/bin/nix"
+cat >"$d/hooks.yaml" <<'YAML'
+repos:
+  - repo: local
+    hooks:
+      - id: nothing
+        name: nothing
+        entry: "true"
+        language: system
+        pass_filenames: false
+        always_run: true
+YAML
 printf 'use flake\n' >"$d/repo/.envrc"
 git -C "$d/repo" init -q
 git -C "$d/repo" add .envrc
@@ -4055,13 +4067,24 @@ case "$*" in
 develop*)
   mkdir -p "$XDG_RUNTIME_DIR/d0a1b2c/made-by-a-test" .devshell
   ln -sfnT "$XDG_RUNTIME_DIR/d0a1b2c" .devshell/tmp
-  ln -sfn /dev/null .pre-commit-config.yaml
+  ln -sfn "${0%/bin/nix}/hooks.yaml" .pre-commit-config.yaml
   if [ -e "${0%/bin/nix}/in-run" ]; then : >"$XDG_RUNTIME_DIR/left-in-run"; fi
   if [ -e "${0%/bin/nix}/in-clone" ]; then mkdir -p .ruff_cache && : >.ruff_cache/x && : >scratch.txt; fi
   ;;
 esac
 SH
 chmod +x "$d/bin/nix"
+cat >"$d/hooks.yaml" <<'YAML'
+repos:
+  - repo: local
+    hooks:
+      - id: nothing
+        name: nothing
+        entry: "true"
+        language: system
+        pass_filenames: false
+        always_run: true
+YAML
 printf 'use flake\n' >"$d/repo/.envrc"
 printf '.devshell/\n.pre-commit-config.yaml\n.ruff_cache/\n' >"$d/repo/.gitignore"
 git -C "$d/repo" init -q
@@ -5202,6 +5225,8 @@ d=${0%/bin/hook}
 echo ran >>"$d/ran"
 if [ -e "$d/litter" ]; then : >left-by-a-hook.txt; fi
 if [ -e "$d/home" ]; then mkdir -p "$HOME/.hook-tool"; fi
+if [ -e "$d/unpinned" ] && [ -z "${XDG_CACHE_HOME:-}" ]; then : >.tool-cache; fi
+if [ -e "$d/outside-home" ] && [ -z "${PREK_HOME:-}" ]; then mkdir -p "$HOME/.other-tool"; fi
 if [ -e "$d/fails" ]; then
   echo "hook: the fixture hook refused"
   exit 1
@@ -5230,8 +5255,10 @@ hooked() {
 }
 hooked clean
 check "hooks that leave nothing pass" "0" "$?"
-check "and they ran once, over the fresh clone" "1" "$(wc -l <"$d/ran")"
+check "and they ran twice over the fresh clone, in the dev shell and outside it" "2" "$(wc -l <"$d/ran")"
 check "and the proof says it ran them" "1" "$(grep -c '^std-home-proof: then ran the hooks a commit runs over every file' "$d/clean.log")"
+check "and that it ran them outside the dev shell, where the hook tool's own state in the home is no finding" "1" \
+  "$(grep -c '^std-home-proof: then ran the same hooks outside the dev shell' "$d/clean.log")"
 : >"$d/litter"
 hooked litter
 check "a hook that leaves a file in the clone fails the proof" "1" "$?"
@@ -5245,6 +5272,15 @@ rm "$d/home"
 : >"$d/fails"
 hooked fails
 check "a hook that fails fails the proof, with the hook's own output" "1 1" "$? $(grep -c 'hook: the fixture hook refused' "$d/fails.log")"
+rm "$d/fails"
+: >"$d/unpinned"
+hooked unpinned
+check "a hook whose pin is only a variable of the dev shell fails the proof, which names what it left in the clone outside the shell" "1 1 1" \
+  "$? $(grep -cx '\.tool-cache' "$d/unpinned.log") $(grep -c '^std-home-proof: ran the same hooks outside the dev shell in a fresh clone, and they left this untracked or ignored' "$d/unpinned.log")"
+rm "$d/unpinned"
+: >"$d/outside-home"
+hooked outside-home
+check "a hook that writes into the home outside the dev shell fails the proof, naming what it wrote" "1 1" "$? $(grep -cx '\./\.other-tool' "$d/outside-home.log")"
 
 echo "Test 92: ruff run as its hook runs it, outside the dev shell, keeps its cache in .devshell/ruff of the repo it runs in, and the shell's RUFF_CACHE_DIR still names it inside"
 d="$WORK/t92"
