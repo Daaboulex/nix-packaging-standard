@@ -210,7 +210,7 @@
     },
     "versionBase": {
       "type": "string",
-      "description": "FALLBACK base version prefix for versionScheme 'unstable-date' (e.g. '2.0.0'). The base is normally upstream's newest tagFilter-matching tag, refetched on every bump, so an upstream release cannot leave it understating the snapshot; this value is read only when upstream publishes no tag, or for a commit-tracked type with no tag API (gitlab-commit, gitea-commit, git-ls-remote). With neither, the base is derived by stripping any '-unstable-*' suffix from the current version."
+      "description": "FALLBACK base version prefix for versionScheme 'unstable-date' (e.g. '2.0.0'). The base is normally upstream's newest tagFilter-matching tag, refetched on every bump, so an upstream release cannot leave it understating the snapshot; this value is read only when upstream publishes no matching tag, or for a commit-tracked type with no tag lookup (gitlab-commit, gitea-commit); a git-ls-remote upstream takes its highest numeric tag. With neither, the base is derived by stripping any '-unstable-*' suffix from the current version."
     },
     "trackOnly": {
       "type": "boolean",
