@@ -2254,6 +2254,28 @@ SH
   g add -A && g commit -qm head && head=$(g rev-parse HEAD)
   if consumers_need_roll "$caller" "$head"; then r=roll; else r=none; fi
   check "a changed rule file head needs a roll" "roll" "$r"
+  mkdir -p "$STD/.github/workflows" "$STD/scripts"
+  printf 'run: bash build-checks.sh\n' >"$STD/.github/workflows/package-update.yml"
+  printf 'bash retry-transient.sh\nbash check-fix-unit.sh\n' >"$STD/build-checks.sh"
+  printf 'one\n' >"$STD/retry-transient.sh"
+  printf 'one\n' >"$STD/scripts/check-fix-unit.sh"
+  printf 'one\n' >"$STD/sync.sh"
+  g add -A && g commit -qm workflow && workflow=$(g rev-parse HEAD)
+  printf 'two\n' >"$STD/retry-transient.sh"
+  g commit -qam retry && retry=$(g rev-parse HEAD)
+  printf 'two\n' >"$STD/scripts/check-fix-unit.sh"
+  g commit -qam unit && unit=$(g rev-parse HEAD)
+  printf 'two\n' >"$STD/sync.sh"
+  g commit -qam sync && synced=$(g rev-parse HEAD)
+  if update_run_changed "$workflow" "$retry"; then r=changed; else r=same; fi
+  check "a script that a script of the Update workflow runs is part of what the Update workflow runs" "changed" "$r"
+  if update_run_changed "$retry" "$unit"; then r=changed; else r=same; fi
+  check "so is one under scripts/" "changed" "$r"
+  if update_run_changed "$unit" "$synced"; then r=changed; else r=same; fi
+  check "a script the Update workflow never reaches is not" "same" "$r"
+  tree=$(git -C "${UPDATE%/update.sh}" stash create)
+  check "the real Update workflow reaches the updater, its heal and the fix-unit check through them" "3" \
+    "$(STD="${UPDATE%/update.sh}" update_runs "${tree:-HEAD}" | grep -cxE 'update\.sh|heal-overlays\.sh|scripts/check-fix-unit\.sh')"
   printf '%s %s\n' "$pass" "$fail" >"$d/counts"
 )
 read -r pass fail <"$d/counts"

@@ -98,6 +98,31 @@ consumers_need_roll() {
   ! git -C "$STD" diff --quiet "$1" "$2" -- "${carried[@]}" .gitignore synced-files.json heads
 }
 
+update_runs() {
+  local ref="$1" file name path
+  local -a queue=(.github/workflows/package-update.yml) scripts
+  local -A seen=()
+  mapfile -t scripts < <(git -C "$STD" ls-tree -r --name-only "$ref" | grep -E '^(scripts/)?[^/]+\.sh$')
+  while [ "${#queue[@]}" -gt 0 ]; do
+    file=${queue[0]}
+    queue=("${queue[@]:1}")
+    [ -z "${seen[$file]:-}" ] || continue
+    seen[$file]=1
+    printf '%s\n' "$file"
+    while IFS= read -r name; do
+      for path in "${scripts[@]}"; do
+        if [ "${path##*/}" = "$name" ]; then queue+=("$path"); fi
+      done
+    done < <(git -C "$STD" show "$ref:$file" | grep -oE '[A-Za-z0-9_-]+\.sh' | sort -u)
+  done
+}
+
+update_run_changed() {
+  local -a run
+  mapfile -t run < <(update_runs "$2")
+  ! git -C "$STD" diff --quiet "$1" "$2" -- "${run[@]}"
+}
+
 eval_checks() {
   local flake="$1"
   shift
@@ -331,7 +356,7 @@ main() {
   if [ -n "$prev" ] && consumers_need_roll "$prev" "$sha"; then
     roll_needed=1
   fi
-  if [ -n "$prev" ] && ! git -C "$STD" diff --quiet "$prev" "$sha" -- .github/workflows/package-update.yml update.sh classify-build-failure.sh report-failure.sh declared-runners.sh; then
+  if [ -n "$prev" ] && update_run_changed "$prev" "$sha"; then
     update_changed=1
   fi
 
