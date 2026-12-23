@@ -6,6 +6,8 @@
 #   2. no trackOnly mode                    -> version-read failure on hand-mirrored repos
 #   3. version clobber + JSON-resident hash -> mesa-style rev-only packages couldn't update
 set -uo pipefail
+# why: no test reads standard input, and a socket there makes a bash that starts with an empty environment read the machine's bashrc files
+exec </dev/null
 
 STD="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UPDATE="$STD/update.sh"
@@ -4218,7 +4220,8 @@ check "the update fails as a config error, and the log carries the heal's error"
 
 echo "Test 74: within-build-budget runs the command beside the Nix daemon in one slice the kernel bounds, and never runs it without one"
 d="$WORK/t74"
-mkdir -p "$d/bin" "$d/written" "$d/tmp" "$d/nosys" "$d/tools"
+mkdir -p "$d/bin" "$d/written" "$d/tmp" "$d/nosys" "$d/tools" "$d/roothome"
+printf 'echo "a bashrc was read" >&2\nPATH=%s\n' "$d/nowhere" >"$d/roothome/.bashrc"
 cat >"$d/bin/sudo" <<'SH'
 #!/usr/bin/env bash
 printf 'sudo %s\n' "$*" >>"${0%/*}/../calls"
@@ -4232,7 +4235,7 @@ case $1 in
   ;;
 mkdir) exit 0 ;;
 esac
-exec env -i PATH="$PATH" ${SCOPE_REFUSED:+SCOPE_REFUSED=1} "$@"
+exec env -i PATH="$PATH" HOME="${0%/*}/../roothome" ${SCOPE_REFUSED:+SCOPE_REFUSED=1} "$@"
 SH
 cat >"$d/bin/tee" <<'SH'
 #!/usr/bin/env bash
@@ -4268,11 +4271,15 @@ chmod +x "$d/bin/"*
 cp "$d/bin/sudo" "$d/bin/tee" "$d/bin/wrapped" "$d/nosys/"
 for tool in awk bash cat env find id mktemp rm; do ln -s "$(command -v "$tool")" "$d/tools/$tool"; done
 probe=$'two  words\nand a "quote", a $dollar and a \\ backslash'
+on_a_socket() {
+  perl -MSocket -e '$^F = 10; socketpair(my $near, my $far, AF_UNIX, SOCK_STREAM, 0) or die "socketpair: $!"; open(STDIN, "<&", $near) or die "stdin: $!"; exec @ARGV; die "exec: $!"' "$@"
+}
+on_the_suites_input() { "$@"; }
 budget() {
   rm -f "$d/argv" "$d/probe" "$d/left" "$d/adj" "$d/written/"*
   : >"$d/calls"
   (cd "$d" && PATH="${BUDGET_PATH:-$d/bin:$PATH}" MEMINFO="$d/meminfo" OOM_SCORE_ADJ="$d/adj" TMPDIR="$d/tmp" BUDGET_PROBE="$probe" \
-    WRAPPED_EXIT="${WRAPPED_EXIT:-0}" bash "$standard_root/within-build-budget.sh" "$@" >"$d/out" 2>"$d/err")
+    WRAPPED_EXIT="${WRAPPED_EXIT:-0}" "${BUDGET_INPUT:-on_the_suites_input}" bash "$standard_root/within-build-budget.sh" "$@" >"$d/out" 2>"$d/err")
   RC=$?
 }
 refused() { echo "$RC $(grep -c '^::error::within-build-budget: ' "$d/err") $(wc -l <"$d/calls") $([ -e "$d/argv" ] && echo ran || echo none)"; }
@@ -4280,7 +4287,7 @@ available() { printf 'MemTotal: 33554432 kB\nMemAvailable: %s kB\n' "$1" >"$d/me
 available $((16 * 1024 * 1024))
 budget wrapped "two words" "" --flag=x "\$HOME"
 check "the command starts with the kernel's neutral preference, not the runner's mark that ends a job's processes first" "0" "$(cat "$d/adj" 2>&1)"
-check "the command runs and its exit code is the run's" "0" "$RC"
+check "the command runs and its exit code is the run's" "0 " "$RC $(tr '\n' ' ' <"$d/err")"
 check "the slice holds the whole available memory in MiB, and no swap" "[Slice]|MemoryMax=16384M|MemorySwapMax=0|" \
   "$(tr '\n' '|' <"$d/written/stdbudget.slice")"
 check "the Nix daemon runs every build in that slice and lives on when the kernel ends one" "[Service]|Slice=stdbudget.slice|OOMPolicy=continue|" \
@@ -4289,7 +4296,7 @@ check "both are written as root where systemd reads them, then the daemon is rel
   "sudo -n true|sudo mkdir -p /run/systemd/system/nix-daemon.service.d|sudo tee /run/systemd/system/stdbudget.slice|sudo tee /run/systemd/system/nix-daemon.service.d/stdbudget.conf|sudo systemctl daemon-reload|sudo systemctl restart nix-daemon.service|" \
   "$(head -6 "$d/calls" | tr '\n' '|')"
 check "the command runs in a scope of that slice as the caller's own user and group, and the scope lives on when the kernel ends a process in it" \
-  "systemd-run --quiet --scope --slice=stdbudget.slice -p OOMPolicy=continue --uid=$(id -u) --gid=$(id -g)" "$(sed -n '7s/.* \(systemd-run .*\) bash -c .*/\1/p' "$d/calls")"
+  "systemd-run --quiet --scope --slice=stdbudget.slice -p OOMPolicy=continue --uid=$(id -u) --gid=$(id -g)" "$(sed -n '7s/.* \(systemd-run .*\) bash --norc -c .*/\1/p' "$d/calls")"
 slice=$(sed -n 's/.*--slice=\([^ ]*\).*/\1/p' "$d/calls")
 check "the slice's name holds no dash, since systemd nests a dashed name under a parent slice" "no dash" \
   "$(case $slice in *-*) echo dash ;; *) echo no dash ;; esac)"
@@ -4300,6 +4307,13 @@ check "the scope removes the environment file before the command starts, and the
   "$(wc -l <"$d/left") $(find "$d/tmp" -type f | wc -l)"
 check "the run says the budget it set" "1" "$(grep -c '^within-build-budget: evaluation and builds share 16384 MiB' "$d/out")"
 check "no reserve is held back anywhere in the script" "0" "$(grep -ciE 'reserve|RUNNER_AGENT' "$standard_root/within-build-budget.sh")"
+if command -v perl >/dev/null 2>&1; then
+  BUDGET_INPUT=on_a_socket budget wrapped
+  check "on a socket as standard input, which a bash with no SHLVL takes for a remote shell, neither bash reads a bashrc, so PATH stays the caller's and the command runs" \
+    "0  ran" "$RC $(tr '\n' ' ' <"$d/err") $([ -e "$d/argv" ] && echo ran || echo none)"
+else
+  echo "  skip the socket as standard input: no perl here to make one"
+fi
 WRAPPED_EXIT=137 budget wrapped
 check "a command the kernel ended reports its own 137 and leaves no file in the temp folder" "137 0" "$RC $(find "$d/tmp" -type f | wc -l)"
 SCOPE_REFUSED=1 budget wrapped

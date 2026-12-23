@@ -49,6 +49,7 @@ trap 'rm -f "$callers_environment"' EXIT
 declare -px >"$callers_environment"
 # why: one runner image refuses sudo -E, so the environment reaches the scope as a file it reads and removes
 # why: the runner marks a job's processes as the first the kernel ends, which under one limit would end the command that drives the builds instead of the build holding the memory
-sudo bash -c 'echo 0 >"$1" && shift && exec "$@"' within-build-budget "${OOM_SCORE_ADJ:-/proc/self/oom_score_adj}" \
+# why: a bash that starts with no SHLVL and a socket as standard input, as sudo and a remote shell give it, takes itself for a remote shell and reads the bashrc files, which can replace PATH before the command starts
+sudo bash --norc -c 'echo 0 >"$1" && shift && exec "$@"' within-build-budget "${OOM_SCORE_ADJ:-/proc/self/oom_score_adj}" \
   systemd-run --quiet --scope --slice="$slice" -p OOMPolicy=continue --uid="$(id -u)" --gid="$(id -g)" \
-  bash -c 'source "$1"; rm -f "$1"; shift; exec "$@"' within-build-budget "$callers_environment" "$@"
+  bash --norc -c 'source "$1"; rm -f "$1"; shift; exec "$@"' within-build-budget "$callers_environment" "$@"
