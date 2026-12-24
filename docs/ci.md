@@ -1,12 +1,13 @@
 # CI, Update and Maintenance
 
-Three reusable workflows in `.github/workflows/`, called by every repo through its three callers.
+Four reusable workflows in `.github/workflows/`, called by every repo through its three callers.
 
 | Workflow | Runs on | Does | Writes to the default branch |
 |---|---|---|---|
 | CI, `package-ci.yml` | Every push, pull request and manual run | Evaluates every declared system, builds every check on a runner per system, checks the commit messages again. | Never |
 | Update, `package-update.yml` | The repo's `UPDATE_CADENCE` | Runs the [updater](updater.md), then builds the change on every other declared system. | The exact commit that was verified |
 | Maintenance, `package-maintenance.yml` | The repo's `MAINTENANCE_CADENCE` | Refreshes `flake.lock`, heals [temporary fixes](packaging/temporary-fixes.md), rehearses the update, builds every check on every declared system. | The lock and what was rewritten with it, only when every system is green |
+| Caches, `package-caches.yml` | After a Maintenance run its gate let through, from the Maintenance caller | Deletes every cache no later run restores. | Never |
 
 - Every job fetches the standard at the commit of the reusable workflow it runs, so a script and the workflow that calls it always come from one commit.
 - A fix to a workflow or a script reaches every repo on its next run once it is released. Nothing is copied into the repos.
@@ -64,6 +65,9 @@ A package whose closure no public cache holds and no free runner can build, such
 - Every build and verify job restores the newest one for its runner.
 - Only the Maintenance verify of the weekly refresh saves one, trimmed first: it builds every check of the refreshed lock, which is the store the week's runs restore.
 - The reason is [GitHub's cache limit](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching): past it the least recently used cache is evicted without a word, and a saved cache is never overwritten.
+- A run restores by the prefix of a key and gets the newest match, so an older cache of the same family is never restored again. The families are one store per system and the Update workflow's failure streak.
+- After a refresh, also a failed one, the `caches` job of the Maintenance caller deletes all but the newest of each family. GitHub does not reliably remove a cache left unused for seven days, so nothing else keeps a repo under the limit.
+- That job alone holds `actions: write`, which deleting a cache needs. It sits in the caller and not in the Maintenance workflow, because a workflow that asks for a permission its caller does not grant fails before its first job, and a repo with an older caller would lose its refresh.
 
 ## Maintenance, step by step
 

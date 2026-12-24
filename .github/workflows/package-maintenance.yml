@@ -6,6 +6,10 @@ on:
         description: "daily, biweekly (Wednesday and Sunday) or weekly (Sunday); a dispatched run always runs"
         type: string
         default: weekly
+    outputs:
+      run:
+        description: "yes when the gate let this run do its work: the cadence names the day or the run was dispatched, and the repo is not dormant"
+        value: ${{ jobs.gate.outputs.run }}
 
 permissions:
   contents: write

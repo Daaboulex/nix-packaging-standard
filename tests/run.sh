@@ -3727,15 +3727,76 @@ check "every Nix store cache step keys and restores by one rule, and the rule te
 check "only the Maintenance verify saves a store, on the day the gate names" \
   "package-maintenance.yml verify \${{ needs.gate.outputs.store == 'save' }}" "$(awk -F'\t' '$4 != "false" { print $1 " " $4 }' <<<"$steps")"
 check "so a pull request, a push and a tag save none" "false" "$(awk -F'\t' '$1 == "package-ci.yml build" { print $4 }' <<<"$steps")"
-unpermitted=""
-while IFS=$'\t' read -r where _ _ _ purge; do
-  [ "$purge" = true ] || continue
-  wf=${where%% *}
-  if [ "$(grep -c 'actions: write' "$standard_root/.github/workflows/$wf")" = 0 ] || [ "$(grep -c 'actions: write' "$standard_root/callers/${wf#package-}")" = 0 ]; then
-    unpermitted="$unpermitted $wf"
-  fi
-done <<<"$steps"
-check "no step purges a cache that its workflow and caller give no actions: write to delete" "" "$unpermitted"
+check "no cache step deletes a cache itself, since that would need actions: write in every job of its workflow" "" "$(awk -F'\t' '$5 != "false" { print $1 }' <<<"$steps")"
+caches_wf="$standard_root/.github/workflows/package-caches.yml"
+awk '/^          FAMILIES: \|$/ { f = 1; next } f && !/^            / { exit } f { sub(/^            /, ""); print }' "$caches_wf" >"$d/families"
+awk '/^        run: \|$/ { r = 1; next } r && $0 != "" && $0 !~ /^          / { exit } r { sub(/^          /, ""); print }' "$caches_wf" >"$d/trim.sh"
+key_rules=$(sed -n -E 's/^ +(primary-key|key): //p' "$standard_root"/.github/workflows/package-*.yml | sed -E 's/\$\{\{[^}]*\}\}/X/g' | sort -u)
+families_of() {
+  local n=0 family
+  while IFS= read -r family; do
+    [[ $1 =~ $family ]] && n=$((n + 1))
+  done <"$d/families"
+  echo "$n"
+}
+uncovered=""
+while IFS= read -r rule; do
+  [ "$(families_of "$rule")" = 1 ] || uncovered="$uncovered $rule"
+done <<<"$key_rules"
+check "every key a workflow saves a cache under belongs to exactly one family the trim knows, and no family is left without one" \
+  "2 2 " "$(wc -l <<<"$key_rules") $(wc -l <"$d/families") $uncovered"
+cache() { printf '{"id":%s,"ref":"%s","key":"%s","created_at":"%s"}\n' "$1" "$2" "$3" "$4"; }
+{
+  cache 1 refs/heads/main nix-Linux-X64-aaa 2026-12-06T13:03:24.238768Z
+  cache 2 refs/heads/main nix-Linux-X64-bbb 2026-12-13T19:00:07.931812Z
+  cache 3 refs/heads/main nix-Linux-X64-ccc 2026-12-20T10:05:31.382198Z
+  cache 4 refs/heads/main nix-Linux-ARM64-aaa 2026-12-06T13:03:10.214643Z
+  cache 5 refs/heads/main nix-Linux-ARM64-ccc 2026-12-20T10:04:58.309459Z
+  cache 6 refs/heads/main update-streak-100 2026-12-22T13:02:08.747192Z
+  cache 7 refs/heads/main update-streak-101 2026-12-23T12:46:24.508178Z
+  cache 8 refs/heads/main determinatesystem-nix-installer-x86_64-linux-1 2026-12-04T21:17:59.280613Z
+  cache 9 refs/heads/main determinatesystem-nix-installer-x86_64-linux-2 2026-12-10T21:17:59.280613Z
+  cache 10 refs/heads/other nix-Linux-X64-old 2026-12-01T08:00:00.000000Z
+} >"$d/caches"
+cat >"$d/bin/gh" <<'SH'
+#!/usr/bin/env bash
+last=${*: -1}
+case " $* " in
+*" DELETE "*)
+  echo "${last##*/}" >>"$GH_DELETED"
+  [ "${last##*/}" != "${GH_REFUSES:-}" ]
+  ;;
+*)
+  [ -r "$GH_CACHES" ] && cat "$GH_CACHES"
+  ;;
+esac
+SH
+chmod +x "$d/bin/gh"
+trim() {
+  : >"$d/deleted"
+  PATH="$d/bin:$PATH" GITHUB_REPOSITORY=o/r GH_TOKEN=t GH_CACHES=$1 GH_DELETED="$d/deleted" GH_REFUSES=${2:-} \
+    FAMILIES=$(cat "$d/families") bash "$d/trim.sh" >"$d/trim.out" 2>&1
+  printf '%s %s' "$?" "$(sort -n "$d/deleted" | tr '\n' ' ')"
+}
+check "the trim deletes every cache but the newest of each family and ref, and leaves a cache of no family alone" "0 1 2 4 6 " "$(trim "$d/caches")"
+check "and says what it kept and what it deleted" "4 4" \
+  "$(grep -c '^kept ' "$d/trim.out") $(grep -c '^deleted ' "$d/trim.out")"
+check "a delete the forge refuses fails the trim, after every other one was tried" "1 1 2 4 6 " "$(trim "$d/caches" 2)"
+: >"$d/none"
+check "a repo with no cache is not a failure" "0 " "$(trim "$d/none")"
+check "a cache list that cannot be read fails the trim and deletes nothing" "1 " "$(trim "$d/absent" | sed 's/^[1-9][0-9]* /1 /')"
+holders=$(grep -l 'actions: write' "$standard_root"/.github/workflows/*.yml "$standard_root"/callers/*.yml | sed "s|^$standard_root/||" | LC_ALL=C sort | tr '\n' ' ')
+check "actions: write is held by the trim and by the two Maintenance callers, and by no other workflow" \
+  ".github/workflows/maintenance.yml .github/workflows/package-caches.yml callers/maintenance.yml " "$holders"
+jobs_with() {
+  awk -v want="$2" '/^  [a-z][a-z-]*:$/ { job = $1; sub(/:$/, "", job) } index($0, want) { print job }' "$1" | sort -u | tr '\n' ' '
+}
+for caller in callers/maintenance.yml .github/workflows/maintenance.yml; do
+  check "in $caller one job holds it: the one that calls the trim after a refresh the gate let run, also a failed one" "caches caches caches " \
+    "$(jobs_with "$standard_root/$caller" 'actions: write')$(jobs_with "$standard_root/$caller" '/package-caches.yml')$(jobs_with "$standard_root/$caller" "if: \${{ !cancelled() && needs.maintenance.outputs.run == 'yes' }}")"
+done
+check "the refresh hands its gate's verdict to the caller" "1" \
+  "$(grep -c "^        value: \${{ jobs.gate.outputs.run }}$" "$standard_root/.github/workflows/package-maintenance.yml")"
 awk '/- name: Apply the repository.s cadence$/ { f = 1 } f && /^ +run: \|$/ { r = 1; next } r && $0 != "" && $0 !~ /^          / { exit } r { sub(/^          /, ""); print }' \
   "$standard_root/.github/workflows/package-maintenance.yml" >"$d/gate.sh"
 cat >"$d/bin/date" <<'SH'

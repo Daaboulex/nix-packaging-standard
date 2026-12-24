@@ -1,0 +1,44 @@
+name: Package caches
+on:
+  workflow_call:
+
+permissions:
+  actions: write
+
+jobs:
+  trim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete every cache no later run restores, which is all but the newest of each family a run restores by its key's prefix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAMILIES: |
+            ^nix-[^-]+-[^-]+-
+            ^update-streak-
+        run: |
+          set -euo pipefail
+          families=$(jq -Rn '[inputs | select(. != "")]' <<<"$FAMILIES")
+          caches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]' | jq -s .)
+          sorted=$(jq -c --argjson families "$families" '
+            map(. as $cache
+              | first($families[] | select(. as $family | $cache.key | test($family))) as $family
+              | $cache + { family: ($cache.key | match($family).string) })
+            | group_by([.ref, .family])
+            | map(sort_by(.created_at, .id) | (.[-1] + { keep: true }), (.[:-1][] + { keep: false }))
+            | .[]' <<<"$caches")
+          refused=0
+          while IFS= read -r cache; do
+            [ -n "$cache" ] || continue
+            id=$(jq -r .id <<<"$cache")
+            named=$(jq -r '"\(.key) of \(.ref), created \(.created_at)"' <<<"$cache")
+            if [ "$(jq -r .keep <<<"$cache")" = true ]; then
+              echo "kept $named"
+            elif gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" >/dev/null; then
+              echo "deleted $named"
+            else
+              echo "::error::could not delete the cache $named"
+              refused=$((refused + 1))
+            fi
+          done <<<"$sorted"
+          [ "$refused" -eq 0 ]
