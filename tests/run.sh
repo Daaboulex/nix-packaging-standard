@@ -4220,21 +4220,34 @@ check "and leaves nothing under TMPDIR" "" "$(left_in blocks)"
 check "heal-overlays without GITHUB_OUTPUT, piped as the maintenance workflow pipes it, exits 0 where there is nothing to heal" "0" "$?"
 check "and writes its outputs to stdout" "1 1" "$(grep -cx 'kept=' "$d/heal.log") $(grep -cx 'healed=' "$d/heal.log")"
 
-echo "Test 70: fleet-audit names what a clone holds untracked or ignored at its top beside the names the canonical .gitignore enforces, and each worktree outside its .devshell/"
+echo "Test 70: fleet-audit names what a clone holds untracked or ignored at any depth beside .devshell/, the names the canonical .gitignore enforces and the ones the repo declares as generated, and each worktree outside its .devshell/"
 d="$WORK/t70"
 mkdir -p "$d/repos"
 fresh_clone() {
   git init -q -b main "$d/repos/$1"
   cp "$standard_root/.gitignore" "$d/repos/$1/.gitignore"
-  git -C "$d/repos/$1" add .gitignore
+  mkdir -p "$d/repos/$1/src" "$d/repos/$1/crates/a"
+  : >"$d/repos/$1/src/a.py"
+  : >"$d/repos/$1/crates/a/lib.rs"
+  if [ -n "${2:-}" ]; then
+    mkdir -p "$d/repos/$1/.github"
+    printf '%s\n' "$2" >"$d/repos/$1/.github/update.json"
+  fi
+  git -C "$d/repos/$1" add -A
   git -C "$d/repos/$1" -c user.name=t -c user.email=t@t commit -qm base
 }
 fresh_clone tidy
 fresh_clone littered
-for entry in tidy/.devshell/work littered/.devshell/work littered/.direnv littered/.ruff_cache littered/scratch littered/runs/1 littered/node_modules; do
+fresh_clone declared '{"package":"d","upstream":{"type":"none"},"generated":["runs/","node_modules/","subprojects/",".qmlls.ini"]}'
+fresh_clone half '{"package":"h","upstream":{"type":"none"},"generated":["runs/"]}'
+fresh_clone unreadable '{"package":"u","upstream":{"type":"none"},"generated":"runs/"}'
+for entry in tidy/.devshell/work littered/.devshell/work littered/.direnv littered/.ruff_cache littered/scratch littered/runs/1 littered/node_modules littered/src/__pycache__ \
+  declared/runs/1 declared/node_modules declared/crates/a/subprojects/dep half/runs/1 half/scratch unreadable/runs/1; do
   mkdir -p "$d/repos/$entry"
   : >"$d/repos/$entry/kept"
 done
+: >"$d/repos/littered/src/out.log"
+: >"$d/repos/declared/crates/a/.qmlls.ini"
 ln -s /nix/store "$d/repos/littered/result"
 ln -s /dev/null "$d/repos/littered/.pre-commit-config.yaml"
 git -C "$d/repos/littered" worktree add -q --detach "$d/repos/littered/.devshell/work/inside"
@@ -4244,15 +4257,26 @@ anchored() {
   (cd "$d" && PKG_REPOS_DIR="$d/repos" bash "$standard_root/scripts/fleet-audit.sh" --local --skip-nix "$1" >"$d/$1.audit" 2>&1)
   sed -n '/^== local clones keep what their tools make under .devshell\/ ==$/,/^== /p' "$d/$1.audit"
 }
+named="untracked or ignored outside .devshell/, beside the names the standard's .gitignore enforces and the ones .github/update.json declares as generated:"
 anchored littered >"$d/littered.section"
-check "an entry outside .devshell/ that the canonical .gitignore does not enforce is named, ignored or not" "1" \
-  "$(grep -cx 'FAIL  littered: untracked or ignored at the top of the clone, beside .devshell/ and the names the standard.s .gitignore enforces: runs/ scratch/ .ruff_cache/ node_modules/' "$d/littered.section")"
+check "an entry outside .devshell/ that the canonical .gitignore does not enforce is named, ignored or not, at the top and below it" "1" \
+  "$(grep -cxF "FAIL  littered: $named runs/ scratch/ src/out.log .ruff_cache/ node_modules/ src/__pycache__/" "$d/littered.section")"
 check "a worktree outside .devshell/ is named, and one inside it is not" "1 0" \
   "$(grep -cxF "FAIL  littered: worktree(s) outside .devshell/: $outside" "$d/littered.section") $(grep -c 'work/inside' "$d/littered.section")"
 : >"$d/repos/tidy/CLAUDE.local.md"
 anchored tidy >"$d/tidy.section"
 check "a clone with nothing outside .devshell/ and the enforced names, and no worktree outside it, is not named" "0 1" \
   "$(grep -c '^FAIL' "$d/tidy.section") $(grep -c '^ok    tidy: ' "$d/tidy.section")"
+anchored declared >"$d/declared.section"
+check "a name the repo declares as generated is not named, at the top or below it" "0 1" \
+  "$(grep -c '^FAIL' "$d/declared.section") $(grep -c '^ok    declared: ' "$d/declared.section")"
+anchored half >"$d/half.section"
+check "beside a declared name, one the repo does not declare is still named" "1" "$(grep -cxF "FAIL  half: $named scratch/" "$d/half.section")"
+anchored unreadable >"$d/unreadable.section"
+check "a generated field that is no list is said, and nothing of that clone passes" "1 0" \
+  "$(grep -cxF 'FAIL  unreadable: could not read the names .github/update.json declares as generated' "$d/unreadable.section") $(grep -c '^ok    unreadable: ' "$d/unreadable.section")"
+check "the schema holds generated to a list of patterns, and a config with the field is among those CI holds to the schema" "array string 1 true runs/" \
+  "$(jq -r '.properties.generated | "\(.type) \(.items.type) \(.minItems) \(.uniqueItems)"' "$standard_root/update.schema.json") $(jq -r '.generated[0]' "$standard_root/tests/configs/generated.json" 2>&1)"
 
 echo "Test 71: the head every repo carries names .devshell/work/ as the one scratch place, the standard's own CONTRIBUTING.md begins with that head, and the dev state page names it too"
 head_bytes=$(wc -c <"$HEADS/CONTRIBUTING.md")
@@ -5285,6 +5309,7 @@ cat >"$d/bin/hook" <<'SH'
 d=${0%/bin/hook}
 echo ran >>"$d/ran"
 if [ -e "$d/litter" ]; then : >left-by-a-hook.txt; fi
+if [ -e "$d/declared" ]; then mkdir -p made && : >made/x; fi
 if [ -e "$d/home" ]; then mkdir -p "$HOME/.hook-tool"; fi
 if [ -e "$d/unpinned" ] && [ -z "${XDG_CACHE_HOME:-}" ]; then : >.tool-cache; fi
 if [ -e "$d/outside-home" ] && [ -z "${PREK_HOME:-}" ]; then mkdir -p "$HOME/.other-tool"; fi
@@ -5307,8 +5332,10 @@ repos:
 YAML
 printf 'use flake\n' >"$d/repo/.envrc"
 printf '.devshell/\n.pre-commit-config.yaml\n' >"$d/repo/.gitignore"
+mkdir -p "$d/repo/.github"
+printf '{"package":"f","upstream":{"type":"none"},"generated":["made/"]}\n' >"$d/repo/.github/update.json"
 git -C "$d/repo" init -q
-git -C "$d/repo" add .envrc .gitignore
+git -C "$d/repo" add .envrc .gitignore .github/update.json
 git -C "$d/repo" -c user.name=t -c user.email=t@localhost commit -q -m fixture
 hooked() {
   : >"$d/ran"
@@ -5342,6 +5369,20 @@ rm "$d/unpinned"
 : >"$d/outside-home"
 hooked outside-home
 check "a hook that writes into the home outside the dev shell fails the proof, naming what it wrote" "1 1" "$? $(grep -cx '\./\.other-tool' "$d/outside-home.log")"
+rm "$d/outside-home"
+: >"$d/declared"
+hooked declared
+check "a hook that leaves a name the repo declares as generated passes" "0" "$?"
+: >"$d/litter"
+hooked declared-and-more
+check "beside a declared name, a file the repo does not declare still fails the proof, which names that file alone" "1 1 0" \
+  "$? $(grep -cx 'left-by-a-hook\.txt' "$d/declared-and-more.log") $(grep -cx 'made/' "$d/declared-and-more.log")"
+rm "$d/litter" "$d/declared"
+printf '{"package":"f","upstream":{"type":"none"},"generated":"made/"}\n' >"$d/repo/.github/update.json"
+git -C "$d/repo" -c user.name=t -c user.email=t@localhost commit -q -m 'no list' .github/update.json
+hooked no-list
+check "a generated field that is no list fails the proof, which says so" "1 1" \
+  "$? $(grep -cxF 'std-home-proof: could not read the names .github/update.json declares as generated' "$d/no-list.log")"
 
 echo "Test 92: ruff run as its hook runs it, outside the dev shell, keeps its cache in .devshell/ruff of the repo it runs in, and the shell's RUFF_CACHE_DIR still names it inside"
 d="$WORK/t92"

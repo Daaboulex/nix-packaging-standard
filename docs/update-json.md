@@ -25,6 +25,7 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 | `description`, `topics` | | The GitHub metadata. See [conventions](conventions.md#metadata). |
 | `platforms` | | The reason for each system of the standard's set the flake does not build. See [adopting](adopt.md#systems). |
 | `dormant` | | The reason the repo is at rest. See [resting a repo](fleet/rest.md). |
+| `generated` | | What the repo's tools must create outside `.devshell/`, as `.gitignore` patterns. See [dev state](dev-state.md#what-a-tool-must-create-elsewhere). |
 | `upstream` | | Where new versions come from. See below. |
 | `packageFile` | `package.nix` | The file `nix build .#default` centers on. `null` for a repo that builds nothing. |
 | `versionFile` | `packageFile` | The file that holds the version literal. For a commit-tracked package prefer `version.json`. |

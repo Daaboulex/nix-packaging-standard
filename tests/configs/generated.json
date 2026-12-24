@@ -1,0 +1,10 @@
+{
+  "package": "trial-runner",
+  "upstream": {
+    "type": "none"
+  },
+  "generated": [
+    "runs/",
+    "node_modules/"
+  ]
+}

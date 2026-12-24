@@ -50,6 +50,16 @@
       "minLength": 1,
       "description": "The reason this repo is at rest. While it is set, scripts/fleet-repos.sh lists the repo as dormant: the roll, the audit, the release fleet check, sync.sh and the weekly watch name it and leave it alone, and a scheduled Update or Maintenance run ends at its gate. A run a person dispatches still runs. Remove the field to wake the repo."
     },
+    "generated": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "What this repo's tools must create outside .devshell/, as patterns written as in .gitignore and matched from the top of the repo. scripts/fleet-audit.sh names every untracked or ignored entry of a clone, at any depth, that is neither under .devshell/, nor a name the standard's .gitignore enforces, nor matched here. A cache or scratch folder a tool can be told to move belongs under .devshell/ and not in this list."
+    },
     "upstream": {
       "type": "object",
       "required": [

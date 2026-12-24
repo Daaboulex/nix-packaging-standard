@@ -54,7 +54,7 @@ The fleet is what GitHub holds, not what happens to be cloned.
 - Every temporary fix has its shape, and is named with its reason and its age.
 - No overlay returns the flake's own packages. See [overlays](../packaging/overlays.md).
 - A custom updater gates on the full check suite.
-- Nothing sits at the top of the clone beside `.devshell/` and the names the baseline `.gitignore` enforces, and no worktree sits outside `.devshell/`.
+- Nothing untracked or ignored sits in the clone, at any depth, beside `.devshell/`, the names the baseline `.gitignore` enforces and the ones the repo [declares as generated](../dev-state.md#what-a-tool-must-create-elsewhere), and no worktree sits outside `.devshell/`.
 - `nix flake check`.
 
 It also lists each package CI never builds, so green is not read as that build working. This fails nothing.

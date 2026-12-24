@@ -10,6 +10,7 @@ A project's dev shell never writes the home directory, and what its tools create
 | Temp files | A short folder per repo under `$XDG_RUNTIME_DIR`; `.devshell/tmp` links to it | `lib.devStateHook`, as `TMPDIR`, `TMP`, `TEMP` and `TEMPDIR` |
 | Scratch work | `.devshell/work/`, one folder per job, removed when the work lands | People and assistants |
 | Build outputs, `.direnv/`, tool litter | Untracked | The baseline `.gitignore`, held by `std-devstate` |
+| A file a tool must create beside the code | Where the tool puts it | The repo's `generated` list in `.github/update.json` |
 
 - `.devshell/work/` is the one scratch place.
 - `CARGO_HOME` and `HF_HOME` stay machine-wide on purpose: their registry and model caches are shared.
@@ -36,7 +37,23 @@ An editor, an assistant or a hook run by hand starts a tool without the shell's 
 | prek | None possible: it has no setting for its home. A commit made outside the shell keeps prek's own state in the user's cache folder, `.cache/prek`. |
 | pytest, coverage | None shipped. A repo that configures them in its own `pyproject.toml` sets the pin there. coverage resolves `data_file` against the working directory, not the file. |
 
-What such a run leaves at the top of a clone is named by `fleet-audit`, which fails on every entry there beside `.devshell/` and the names the baseline `.gitignore` enforces.
+What such a run leaves in a clone is named by `fleet-audit`.
+
+## What a tool must create elsewhere
+
+Some tools write beside the code and cannot be told otherwise: meson's `subprojects/`, a language server's file per crate, a trial that keeps its `runs/`. A repo declares those in `.github/update.json`:
+
+```json
+{
+  "generated": ["runs/", "subprojects/", ".qmlls.ini"]
+}
+```
+
+- Each entry is a pattern written as in `.gitignore`, matched from the top of the repo, so a name with no slash matches at any depth.
+- `fleet-audit` reads every untracked or ignored entry of a clone at any depth. It fails on each one that is neither under `.devshell/`, nor a name the baseline `.gitignore` enforces, nor declared.
+- `std-home-proof` accepts a declared name in its fresh clone too, so the proof and the audit hold one rule.
+- A name the baseline only lists as advisory, such as `__pycache__/` or `node_modules/`, is hidden from `git status` and still named by the audit until the repo declares it or the tool is pinned.
+- A cache or scratch folder a tool can be told to move is pinned under `.devshell/` and not declared.
 
 ## The proof
 
@@ -45,7 +62,7 @@ What such a run leaves at the top of a clone is named by `fleet-audit`, which fa
 1. It enters the dev shell in a fresh clone with an empty home, an empty `TMPDIR` and a runtime dir of its own.
 2. It runs the hooks a commit runs over every file of that clone.
 3. It runs the same hooks once more outside the dev shell, with none of its variables and a second empty home, as a commit from an editor or an assistant does.
-4. After each step it fails on anything written in the home, left in the `TMPDIR` or the runtime dir beside the folders Nix and the hook make, or left untracked or ignored in the clone beside `.devshell/` and the generated hook config.
+4. After each step it fails on anything written in the home, left in the `TMPDIR` or the runtime dir beside the folders Nix and the hook make, or left untracked or ignored in the clone beside `.devshell/`, the generated hook config and the names the repo [declares as generated](#what-a-tool-must-create-elsewhere).
 
 - Outside the shell the home may hold the hook tool's own state, `.cache/prek`, and nothing else.
 - It does not run a repo's tests: no one command runs them in every repo. The checks of a flake build in the Nix sandbox, which cannot write into the clone.

@@ -5,6 +5,7 @@ pkgs.writeShellApplication {
     pkgs.coreutils
     pkgs.findutils
     pkgs.git
+    pkgs.jq
   ];
   text = ''
     root=$(git rev-parse --show-toplevel)
@@ -13,6 +14,13 @@ pkgs.writeShellApplication {
     trap 'rm -rf "$probe"' EXIT
     git clone -q --local --no-hardlinks "$root" "$probe/repo"
     mkdir -p "$probe/home" "$probe/outside" "$probe/tmp" "$probe/run"
+    git init -q "$probe/declared"
+    mkdir -p "$probe/declared/.git/info"
+    : >"$probe/declared/.git/info/exclude"
+    if [ -f "$probe/repo/.github/update.json" ] && ! jq -r '.generated // [] | .[]' "$probe/repo/.github/update.json" >"$probe/declared/.git/info/exclude"; then
+      echo "std-home-proof: could not read the names .github/update.json declares as generated"
+      exit 1
+    fi
     flake="$probe/repo"
     ref=$(sed -n 's/^use flake \([^ ]*\).*/\1/p' "$root/.envrc" 2>/dev/null | head -1)
     case "$ref" in
@@ -35,7 +43,7 @@ pkgs.writeShellApplication {
       )
     }
     leftovers() {
-      local did=$1 they=$2 home=$3 pin=$4 own=$5 written left ran status stray linked
+      local did=$1 they=$2 home=$3 pin=$4 own=$5 written left ran status untracked declared matched stray linked
       local hook_tmp=()
       written=$(cd "$home" && find . -mindepth 1 -not -path "./$own" -not -path "./$own/*" \
         -not -path './.cache/nix*' -not -path './.local/state/nix*' -not -path './.local/share/nix*' -not -path './.config/nix*' \
@@ -47,13 +55,29 @@ pkgs.writeShellApplication {
       fi
       ran=$(cd "$probe/run" && find . -mindepth 1 "''${hook_tmp[@]}" -print | sort)
       status=$(git -C "$probe/repo" status --porcelain --ignored)
-      stray=$(
+      untracked=$(
         while IFS= read -r entry; do
           case "$entry" in
             "?? .devshell/" | "!! .devshell/" | "?? .pre-commit-config.yaml" | "!! .pre-commit-config.yaml") ;;
             "?? "* | "!! "*) printf '%s\n' "''${entry:3}" ;;
           esac
         done <<<"$status"
+      )
+      declared=""
+      if [ -n "$untracked" ]; then
+        matched=0
+        declared=$(git -C "$probe/declared" -c core.excludesFile=/dev/null check-ignore --no-index --stdin <<<"$untracked") || matched=$?
+        if [ "$matched" -gt 1 ]; then
+          echo "std-home-proof: could not match what the clone holds against the names .github/update.json declares as generated"
+          exit 1
+        fi
+      fi
+      stray=$(
+        while IFS= read -r entry; do
+          if [ -n "$entry" ] && ! grep -qxF -- "$entry" <<<"$declared"; then
+            printf '%s\n' "$entry"
+          fi
+        done <<<"$untracked"
       )
       if [ -n "$written" ]; then
         echo "std-home-proof: $did in a fresh clone with an empty HOME, and $they wrote there; $pin:"
@@ -68,7 +92,7 @@ pkgs.writeShellApplication {
         echo "$ran"
       fi
       if [ -n "$stray" ]; then
-        echo "std-home-proof: $did in a fresh clone, and $they left this untracked or ignored beside .devshell/ and .pre-commit-config.yaml; $pin:"
+        echo "std-home-proof: $did in a fresh clone, and $they left this untracked or ignored beside .devshell/, .pre-commit-config.yaml and the names .github/update.json declares as generated; $pin:"
         echo "$stray"
       fi
       found="$written$left$ran$stray"

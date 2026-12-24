@@ -186,22 +186,31 @@ if [ "$DO_LOCAL" -eq 1 ]; then
 
   hdr "local clones keep what their tools make under .devshell/"
   enforced="$scratch/enforced"
-  if ! git init -q "$enforced" || ! sed '/^# advisory/q' "$STD/.gitignore" >"$enforced/.git/info/exclude"; then
+  if ! git init -q "$enforced" || ! sed '/^# advisory/q' "$STD/.gitignore" >"$scratch/enforced-names"; then
     red "could not read the names the standard's .gitignore enforces from $STD/.gitignore"
   else
     for repo in "${CONSUMERS[@]}"; do
       dir="$REPOS_DIR/$repo"
+      declared=""
+      if [ -f "$dir/.github/update.json" ] && ! declared="$(jq -r '.generated // [] | .[]' "$dir/.github/update.json")"; then
+        red "$repo: could not read the names .github/update.json declares as generated"
+        continue
+      fi
+      {
+        cat "$scratch/enforced-names"
+        printf '%s\n' "$declared"
+      } >"$enforced/.git/info/exclude"
       if ! status="$(git -C "$dir" --no-optional-locks status --porcelain --ignored)" ||
         ! worktrees="$(git -C "$dir" worktree list --porcelain)"; then
         red "$repo: could not read the clone's untracked entries and worktrees"
         continue
       fi
-      top="$(sed -nE 's#^(\?\?|!!) ([^/]+/?)$#\2#p' <<<"$status")"
+      entries="$(sed -nE 's#^(\?\?|!!) (.+)$#\2#p' <<<"$status")"
       allowed=""
-      if [ -n "$top" ]; then
-        allowed="$(git -C "$enforced" -c core.excludesFile=/dev/null check-ignore --no-index --stdin <<<"$top")"
+      if [ -n "$entries" ]; then
+        allowed="$(git -C "$enforced" -c core.excludesFile=/dev/null check-ignore --no-index --stdin <<<"$entries")"
         if [ $? -gt 1 ]; then
-          red "$repo: could not match its top-level entries against the names the standard's .gitignore enforces"
+          red "$repo: could not match its untracked and ignored entries against the enforced and the declared names"
           continue
         fi
       fi
@@ -209,15 +218,15 @@ if [ "$DO_LOCAL" -eq 1 ]; then
       while IFS= read -r entry; do
         [ -n "$entry" ] || continue
         grep -qxF -- "$entry" <<<"$allowed" || stray="$stray $entry"
-      done <<<"$top"
+      done <<<"$entries"
       mapfile -t trees < <(sed -n 's/^worktree //p' <<<"$worktrees")
       outside=""
       for path in "${trees[@]:1}"; do
         case "$path" in "${trees[0]}/.devshell/"*) ;; *) outside="$outside $path" ;; esac
       done
-      [ -z "$stray" ] || red "$repo: untracked or ignored at the top of the clone, beside .devshell/ and the names the standard's .gitignore enforces:$stray"
+      [ -z "$stray" ] || red "$repo: untracked or ignored outside .devshell/, beside the names the standard's .gitignore enforces and the ones .github/update.json declares as generated:$stray"
       [ -z "$outside" ] || red "$repo: worktree(s) outside .devshell/:$outside"
-      [ -n "$stray$outside" ] || ok "$repo: nothing untracked or ignored at the top beside .devshell/ and the enforced names, and no worktree outside .devshell/"
+      [ -n "$stray$outside" ] || ok "$repo: nothing untracked or ignored outside .devshell/ beside the enforced and the declared names, and no worktree outside .devshell/"
     done
   fi
 
