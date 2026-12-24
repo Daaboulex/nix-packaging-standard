@@ -677,6 +677,29 @@
             fi
             touch "$out"
           '';
+          checks.std-spell-check-skips-hashes = pkgs.runCommand "std-spell-check-skips-hashes" { } ''
+            export HOME="$TMPDIR"
+            mkdir hashes control
+            printf '%s\n' \
+              '{ "hash": "sha256-+gFpYOtXK14uxZnwhu6h12xNrsDdMUdb4C+IWCc2fLY=" }' \
+              '{ "hash": "sha512-teh0recieve+gFpYOtXK14uxZnwhu6h12xNrsDdMUdb4C+IWCc2fLYOtXK14uxZnwhu6h12xNrsDdMUdb4C+IWCc2fLY3Q==" }' \
+              '{ "hash": "sha1-OtXK14uxZnwhu6h12xNrsDdMUdb=" }' \
+              > hashes/version.json
+            misspelt=rec
+            misspelt+=ieve
+            printf 'The updater did not %s the hash.\n' "$misspelt" > control/notes.md
+            if ! (cd hashes && ${config.pre-commit.settings.hooks.typos.entry} version.json); then
+              echo "a hash in a version file was read as a spelling mistake"
+              exit 1
+            fi
+            status=0
+            (cd control && ${config.pre-commit.settings.hooks.typos.entry} notes.md) || status=$?
+            if [ "$status" != 2 ]; then
+              echo "a misspelt word exited $status, not 2"
+              exit 1
+            fi
+            touch "$out"
+          '';
 
           checks.std-assertion-refusal-check =
             let

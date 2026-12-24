@@ -30,6 +30,7 @@ in
     enable = true;
     settings.config = {
       default = {
+        extend-ignore-re = [ "sha(1|256|384|512)-[A-Za-z0-9+/]+={0,2}" ];
         extend-words = {
           hda = "hda";
           zink = "zink";
