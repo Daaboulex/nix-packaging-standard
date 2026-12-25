@@ -9,7 +9,7 @@ The checks answer what a program can answer. A person answers the rest once, and
 | Switched off: does each disabled test, patch, pin and left-out system still have its reason? | `platforms` in `update.json` names the reason for each system. `std-update-json` refuses a setting nothing reads. | Build once with the test on, the patch out or the pin released. |
 | Reason to exist: does the repo add something nixpkgs lacks? | `std-nixpkgs-overlap` asks for one line per package nixpkgs also has. | Check that the line is true, and say it in the README's first lines. A repo with nothing left to add is [put to rest](../fleet/rest.md). |
 | Current: is this upstream's latest version? | The Update run. A repository upstream moved fails it as `upstream-moved`. | For a repo of type `none` or `custom`, compare with upstream by hand. |
-| Works: does it run on every system it names? | CI on each system, `verify.binary`, [`guiStartsBare`](../lib.md#a-gui-in-a-bare-session), and `std-module-options`: every option is evaluated turned on. | Run what needs a device on that device, and say in the README which one it was. |
+| Works: does it run on every system it names? | CI on each system, `verify.binary`, the repo's own [tests of the running program](testing.md), and `std-module-options`: every option is evaluated turned on. | Run what needs a device on that device, and say in the README which one it was. |
 | Docs: does everything the README names exist? | `std-option-reference`, `std-nix-blocks-parse` and the link check. | Run each command the pages show, and read each sentence against the code. |
 
 - A finding is fixed in its repo, or becomes an issue there when it cannot be fixed at once.

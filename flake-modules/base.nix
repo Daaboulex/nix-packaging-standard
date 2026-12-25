@@ -48,6 +48,7 @@ in
     ./detect.nix
     ./option-reference.nix
     ./secretspec.nix
+    ./vm.nix
   ];
 
   flake.formatter = lib.genAttrs buildsNothing (

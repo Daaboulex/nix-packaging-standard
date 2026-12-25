@@ -30,13 +30,17 @@ Four reusable workflows in `.github/workflows/`, called by every repo through it
 
 ## What a green run means
 
-CI builds, it does not run.
+A green run means every output builds and every test the repo declares passes. It says nothing about what no test looks at.
 
-- A runner has no GPU, no display and no KVM, so nothing that shows only when the program runs is exercised.
-- A green run means the outputs build, never that they work.
-- Turn each runtime failure you find into a static check in the same change.
+| A runner has | x86_64-linux | aarch64-linux |
+|---|---|---|
+| KVM | Yes, so every [test in a virtual machine](packaging/testing.md) runs there. | No. A test that says `emulate` runs on a processor QEMU emulates. |
+| A display | No. A program gets a headless one from [its test](packaging/testing.md). | The same. |
+| A GPU | No | No |
 
-The one place a built binary runs on a runner is the Update verification (`verify.binary`, or a custom updater's smoke test).
+- Turn each failure you find by running a program into the smallest [test](packaging/testing.md) that shows it, in the same change.
+
+Outside a check, a built binary runs on a runner in the Update verification only (`verify.binary`, or a custom updater's smoke test).
 
 - Ubuntu's AppArmor refuses the unprivileged user namespace a `buildFHSEnv` wrapper needs, so `allow-user-namespaces.sh` lifts that limit before any job builds or verifies.
 - A verification added to an update path is proven on a runner, by dispatching the Update workflow once, before the change is called done.

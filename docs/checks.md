@@ -12,6 +12,8 @@ A repo gets all of this by importing `inputs.std.flakeModules.base`.
 | `checks.std-*` | The checks in the next table. |
 | `formatter` | What `nix fmt` runs. |
 | `devShells.default` | The shell with the hooks the repo configures. See [dev state](dev-state.md). |
+| `checks.vm-<name>` | Every test declared under `std.vm`, on the systems where CI can boot it. See [testing a program that runs](packaging/testing.md). |
+| `legacyPackages.vm`, `legacyPackages.vmFor` | The same tests by name, the second with a guest of any system. |
 | `std-check-commit-messages`, an app | The commit-message hook over a commit range. |
 | `std-write-option-reference`, an app | Writes `docs/OPTIONS.md`, where the flake names a module. |
 

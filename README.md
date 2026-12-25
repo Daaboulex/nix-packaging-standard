@@ -8,6 +8,7 @@ One flake module, three workflows and one updater that keep a set of Nix packagi
 |---|---|---|
 | `flakeModules.base` | The hooks, the formatter, the dev shell, and a check for every package and every rule. | [Checks and hooks](docs/checks.md) |
 | `lib` | Helpers for checks, dev shells, temporary fixes and Steam compatibility tools. | [`lib`](docs/lib.md) |
+| `std.vm` | A test declared once, booted for either system and on real desktops. | [Testing a program that runs](docs/packaging/testing.md) |
 | CI | Builds every check on every system the flake declares. | [CI, Update and Maintenance](docs/ci.md) |
 | Update | Finds a new upstream version, applies it, verifies it and pushes it. | [The updater](docs/updater.md), [`update.json`](docs/update-json.md) |
 | Maintenance | Refreshes `flake.lock`, removes fixes upstream no longer needs, and rehearses the update. | [CI, Update and Maintenance](docs/ci.md) |
@@ -72,6 +73,7 @@ Packaging rules, one page each:
 | Page | Covers |
 |---|---|
 | [When a package is done](docs/packaging/done.md) | Six questions, and what answers each. |
+| [Testing a program that runs](docs/packaging/testing.md) | Which test to use: the sandbox, a virtual machine of either system, or real desktops. |
 | [Overlays](docs/packaging/overlays.md) | An overlay composes against the consumer's package set. |
 | [Git-tracking packages](docs/packaging/git-tracking.md) | A `*-git` package inherits from nixpkgs. |
 | [Patching](docs/packaging/patching.md) | Edits to upstream source fail loudly when upstream moves. |
@@ -87,7 +89,7 @@ Packaging rules, one page each:
 
 - Linux only: `x86_64-linux` and `aarch64-linux`.
 - GitHub only: the workflows, the issues and the metadata sync are GitHub's.
-- CI builds, it does not run. A green run means the outputs build, never that they work.
+- A green run means the outputs build and the repo's own tests pass. No runner has a GPU or a device, so what needs one is tested by hand.
 
 ## Contributing
 

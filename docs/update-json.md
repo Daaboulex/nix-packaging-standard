@@ -146,4 +146,4 @@ The updater reads it, so a repo of type `none` or `custom` and a `trackOnly` one
 
 - A build that lacks the artifact fails the update as `verification-error`.
 - A verified binary that misses a shared library fails as `missing-deps`.
-- The binary runs on a CI runner: no GPU, no display, no KVM. A verification is proven by dispatching the Update workflow once before it is called done.
+- The binary runs on a CI runner, which has no GPU and no display. A verification is proven by dispatching the Update workflow once before it is called done.

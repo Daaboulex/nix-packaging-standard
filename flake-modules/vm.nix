@@ -1,0 +1,208 @@
+{
+  config,
+  inputs,
+  lib,
+  flake-parts-lib,
+  withSystem,
+  ...
+}:
+let
+  inherit (lib) mkOption types;
+
+  desktops = {
+    gnome = {
+      nixpkgsTest = "gnome";
+      tools = _: [ ];
+    };
+    plasma = {
+      nixpkgsTest = "plasma6";
+      tools = pkgs: [ pkgs.kdotool ];
+    };
+    sway = {
+      nixpkgsTest = "sway";
+      tools = _: [ ];
+    };
+    xfce = {
+      nixpkgsTest = "xfce";
+      tools = pkgs: [
+        pkgs.wmctrl
+        pkgs.xdotool
+      ];
+    };
+  };
+
+  machines = import ../systems.nix;
+  guests = lib.intersectLists machines config.systems;
+
+  # why: of GitHub's hosted runners only the x86_64 ones have /dev/kvm
+  kvmInCi = [ "x86_64-linux" ];
+
+  desktopHelper =
+    python:
+    python.buildPythonPackage {
+      name = "std-desktop";
+      pyproject = false;
+      dontUnpack = true;
+      installPhase = ''
+        install -Dm444 ${../vm/std_desktop.py} "$out/${python.python.sitePackages}/std_desktop.py"
+      '';
+    };
+
+  runBy = host: emulated: {
+    hostPkgs = lib.mkForce inputs.nixpkgs.legacyPackages.${host};
+    requiredFeatures = lib.mkIf emulated { kvm = lib.mkForce false; };
+  };
+
+  plain =
+    by: name: cfg:
+    inputs.nixpkgs.lib.nixos.runTest {
+      imports = [
+        by
+        cfg.test
+      ];
+      inherit name;
+      inherit (cfg) nodes testScript;
+      node.pkgs = cfg.pkgs;
+    };
+
+  onDesktop =
+    by: name: cfg: desktop:
+    let
+      inherit (desktops.${desktop}) nixpkgsTest tools;
+    in
+    cfg.pkgs.nixosTests.${nixpkgsTest}.extend {
+      modules = [
+        by
+        cfg.test
+        { inherit (cfg) nodes; }
+        {
+          name = lib.mkForce "${name}-${desktop}";
+          nodes.machine.environment.systemPackages = tools cfg.pkgs;
+          extraPythonPackages = python: [ (desktopHelper python) ];
+          skipTypeCheck = lib.mkOverride 90 false;
+          testScript = lib.mkMerge [
+            (lib.mkForce (
+              lib.mkBefore (
+                { nodes, ... }:
+                let
+                  user = nodes.machine.users.users.alice;
+                in
+                ''
+                  import std_desktop
+
+                  desktop = std_desktop.session(machine, "${desktop}", "${user.name}", ${toString user.uid})
+                ''
+              )
+            ))
+            (lib.mkForce cfg.testScript)
+          ];
+        }
+      ];
+    };
+
+  render =
+    host: everyOneEmulated:
+    lib.concatMapAttrs (
+      name: cfg:
+      let
+        by = runBy host (everyOneEmulated || cfg.emulate);
+      in
+      if cfg.desktops == [ ] then
+        { ${name} = plain by name cfg; }
+      else
+        lib.listToAttrs (
+          map (desktop: lib.nameValuePair "${name}-${desktop}" (onDesktop by name cfg desktop)) cfg.desktops
+        )
+    );
+
+  forEveryGuest =
+    host:
+    lib.genAttrs guests (guest: withSystem guest ({ config, ... }: render host true config.std.vm));
+
+  declared = lib.any (guest: withSystem guest ({ config, ... }: config.std.vm != { })) guests;
+in
+{
+  _file = ./vm.nix;
+
+  options.perSystem = flake-parts-lib.mkPerSystemOption (
+    { pkgs, ... }:
+    {
+      options.std.vm = mkOption {
+        default = { };
+        description = ''
+          NixOS tests: virtual machines the NixOS test driver boots and a script that uses them.
+          `vm.<name>` is the test as CI runs it, and the check `vm-<name>` where CI runs it.
+          `vmFor.<system>.<name>` is the same test with a guest of that system, on any machine and without KVM where there is none.
+        '';
+        type = types.lazyAttrsOf (
+          types.submodule {
+            options = {
+              nodes = mkOption {
+                type = types.lazyAttrsOf types.deferredModule;
+                default = { };
+                description = "The machines of the test, as in any NixOS test. On a desktop there is one, `machine`.";
+              };
+              testScript = mkOption {
+                type = types.either types.str (types.functionTo types.str);
+                description = "The test script, as in any NixOS test.";
+              };
+              desktops = mkOption {
+                type = types.listOf (types.enum (lib.attrNames desktops));
+                default = [ ];
+                description = ''
+                  The desktops to run the test on: one test for each, with the desktop's name at the end of its own.
+                  Each is nixpkgs' own test of that desktop with the user it logs in, and `desktop` in the script is that user's session.
+                '';
+              };
+              emulate = mkOption {
+                type = types.bool;
+                default = false;
+                description = ''
+                  Whether CI also runs it where it has no KVM, on a processor QEMU emulates.
+                  That is many times slower, so it is for a test that boots one machine and looks at a service, not for a desktop.
+                '';
+              };
+              check = mkOption {
+                type = types.bool;
+                default = true;
+                description = "Whether CI runs it. Off is for a test that needs the network, a device or hours, which a person starts by name.";
+              };
+              test = mkOption {
+                type = types.deferredModule;
+                default = { };
+                description = "Every other option of a NixOS test, such as `enableOCR` or `globalTimeout`.";
+              };
+              pkgs = mkOption {
+                type = types.raw;
+                default = pkgs;
+                defaultText = lib.literalExpression "pkgs";
+                description = "The package set of the machines.";
+              };
+            };
+          }
+        );
+      };
+    }
+  );
+
+  config.perSystem =
+    { config, system, ... }:
+    let
+      inCi = lib.filterAttrs (
+        _: cfg: cfg.check && (cfg.emulate || lib.elem system kvmInCi)
+      ) config.std.vm;
+    in
+    lib.mkIf (lib.elem system guests) {
+      legacyPackages = lib.mkIf declared {
+        vm = render system false config.std.vm;
+        vmFor = forEveryGuest system;
+      };
+      checks = lib.mapAttrs' (name: lib.nameValuePair "vm-${name}") (render system false inCi);
+    };
+
+  config.flake.legacyPackages = lib.mkIf declared (
+    lib.genAttrs (lib.subtractLists config.systems machines) (host: {
+      vmFor = forEveryGuest host;
+    })
+  );
+}

@@ -28,6 +28,7 @@
       imports = [
         inputs.git-hooks.flakeModule
         ./flake-modules/detect.nix
+        ./flake-modules/vm.nix
       ];
 
       perSystem =
@@ -69,6 +70,8 @@
             paths = [ "." ];
           };
 
+          std.vm = import ./tests/vm { inherit pkgs; };
+
           pre-commit.settings.hooks = lib.mkMerge [
             (
               (import ./flake-modules/hooks.nix {
@@ -97,6 +100,50 @@
               );
             }
           ];
+
+          checks.std-vm-tests-run-where-they-can =
+            let
+              needsKvm = lib.mapAttrs (_: test: test.config.requiredFeatures.kvm);
+              found = {
+                inCi = lib.genAttrs (import ./systems.nix) (
+                  machine:
+                  needsKvm (lib.filterAttrs (name: _: lib.hasPrefix "vm-" name) inputs.self.checks.${machine})
+                );
+                byName = needsKvm inputs.self.legacyPackages.${system}.vm;
+                forAnotherSystem = lib.genAttrs (import ./systems.nix) (
+                  guest: needsKvm inputs.self.legacyPackages.${system}.vmFor.${guest}
+                );
+              };
+              tests = {
+                service = false;
+                session-gnome = true;
+                session-plasma = true;
+                session-sway = true;
+                session-xfce = true;
+              };
+              expected = {
+                inCi = {
+                  x86_64-linux = lib.mapAttrs' (name: lib.nameValuePair "vm-${name}") tests;
+                  aarch64-linux.vm-service = false;
+                };
+                byName = tests;
+                forAnotherSystem = lib.genAttrs (import ./systems.nix) (_: lib.mapAttrs (_: _: false) tests);
+              };
+            in
+            pkgs.runCommand "std-vm-tests-run-where-they-can"
+              {
+                found = builtins.toJSON found;
+                expected = builtins.toJSON expected;
+              }
+              ''
+                if [ "$found" != "$expected" ]; then
+                  echo "each test in a virtual machine, and whether it needs KVM:"
+                  echo "  found    $found"
+                  echo "  expected $expected"
+                  exit 1
+                fi
+                touch "$out"
+              '';
 
           checks.std-actionlint-ignore-still-needed =
             pkgs.runCommand "std-actionlint-ignore-still-needed"
