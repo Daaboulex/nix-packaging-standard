@@ -63,6 +63,8 @@ in
   rumdl = {
     enable = true;
     settings.configuration = {
+      # why: outside the dev shell the cache would land at the top of the clone
+      global.cache = false;
       MD013.enabled = false;
     };
   };
