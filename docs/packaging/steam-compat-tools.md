@@ -1,7 +1,11 @@
 # Steam compatibility tools
 
 Prebuilt Proton builds package through `lib.steamCompatTool`.
-Each tool is a derivation with two outputs, as nixpkgs' `proton-ge-bin` is: a stub `out` and `steamcompattool`, consumed through `programs.steam.extraCompatPackages`.
+nixpkgs' [`mkProtonBinDerivation`](https://nixos.org/manual/nixpkgs/unstable/#sec-pkgs-mkProtonBinDerivation) builds each tool, so it needs nixpkgs 26.11 or newer. The helper adds stable names, channels and pins.
+
+- The tool is the output `steamcompattool`, consumed through `programs.steam.extraCompatPackages`.
+- Proton applies the new `wine.inf` to a prefix an older build made.
+- `overrideAttrs` sets `steamDisplayName` and `userSettings`, as nixpkgs documents them.
 
 ## The two names in `compatibilitytool.vdf`
 

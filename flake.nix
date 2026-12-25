@@ -855,7 +855,8 @@
                 }:
                 pkgs.runCommand "fixture-${tag}-${token}" { inherit url; } ''
                   mkdir -p "$out"
-                  touch "$out/proton" "$out/toolmanifest.vdf"
+                  cp ${./tests/fixtures/proton.py} "$out/proton"
+                  touch "$out/toolmanifest.vdf"
                   echo upstream > "$out/compatibilitytool.vdf"
                 '';
               x86_64 = {
@@ -1011,11 +1012,30 @@
                   ge.checks.overlay-applies
                   cachyos.checks.overlay-applies
                 ];
+                nativeBuildInputs = [ pkgs.python3 ];
+                tool = ge.tools.proton-ge.steamcompattool;
+                renamed = (ge.tools.proton-ge.overrideAttrs { steamDisplayName = "Another name"; }).steamcompattool;
               }
               (
                 lib.concatMapStringsSep "\n" (p: "echo ${lib.escapeShellArg ("  FAIL " + p)}") problems
                 + lib.optionalString (problems != [ ]) "\nexit 1\n"
                 + ''
+                  refuse() {
+                    echo "std-steam-compat-tool: $1"
+                    exit 1
+                  }
+                  mkdir -p older/pfx same/pfx
+                  touch older/pfx/.update-timestamp same/pfx/.update-timestamp
+                  python3 "$tool/proton" older 11.0-100
+                  python3 "$tool/proton" same 11.0-200
+                  [ ! -e older/pfx/.update-timestamp ] ||
+                    refuse "a prefix of an older Proton keeps its timestamp, so Wine never applies the new wine.inf to it"
+                  [ -e same/pfx/.update-timestamp ] ||
+                    refuse "a prefix of the same Proton lost its timestamp, so every start applies wine.inf again"
+                  grep -q '"display_name" "Another name"' "$renamed/compatibilitytool.vdf" ||
+                    refuse "steamDisplayName does not reach the name Steam shows"
+                  grep -q '^ *"proton-ge-latest"$' "$renamed/compatibilitytool.vdf" ||
+                    refuse "steamDisplayName changed the key Steam saves"
                   for s in $shapes; do cat "$s"; done
                   echo "std-steam-compat-tool: two fixtures, keys stable per channel, displays in the fleet's format, overlays yielding the flake's own derivations"
                   touch "$out"

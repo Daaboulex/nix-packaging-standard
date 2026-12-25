@@ -533,51 +533,31 @@ rec {
               foreign = t.system != hostSystem;
               variant = (variantsOf releases.${tag}).${token};
             in
-            pkgs.stdenvNoCC.mkDerivation {
+            pkgs.mkProtonBinDerivation {
               pname = "${attribute}${lib.optionalString foreign "-${archOf t.system}"}${t.suffix}";
               version = tag;
-              src = fetch (
-                {
-                  inherit tag token;
-                }
-                // (
-                  if lib.isAttrs variant then
-                    { inherit (variant) url hash; }
-                  else if assetUrl == null then
-                    throw "${attribute}: the ${token} variant of ${tag} is a bare hash and no assetUrl is given to build its URL"
-                  else
-                    {
-                      url = assetUrl tag token;
-                      hash = variant;
-                    }
-                )
-              );
-              dontUnpack = true;
-              dontConfigure = true;
-              dontBuild = true;
-              outputs = [
-                "out"
-                "steamcompattool"
-              ];
-              passthru = {
-                inherit tag token channel;
-                key = key token channel;
-                display = display token tag channel;
+              variants.${hostSystem} = {
+                toolName = "@steamDisplayName@";
+                src = fetch (
+                  {
+                    inherit tag token;
+                  }
+                  // (
+                    if lib.isAttrs variant then
+                      { inherit (variant) url hash; }
+                    else if assetUrl == null then
+                      throw "${attribute}: the ${token} variant of ${tag} is a bare hash and no assetUrl is given to build its URL"
+                    else
+                      {
+                        url = assetUrl tag token;
+                        hash = variant;
+                      }
+                  )
+                );
               };
-              installPhase = ''
-                runHook preInstall
-                test -e "$src/proton" || {
-                  echo "${attribute}: ${tag} (${token}) has no proton entry point" >&2
-                  exit 1
-                }
-                test -f "$src/toolmanifest.vdf" || {
-                  echo "${attribute}: ${tag} (${token}) has no toolmanifest.vdf" >&2
-                  exit 1
-                }
-                echo "${attribute} is a Steam compatibility tool; consume its steamcompattool output through programs.steam.extraCompatPackages" > "$out"
-                mkdir "$steamcompattool"
-                ln -s "$src"/* "$steamcompattool"
-                rm -f "$steamcompattool/compatibilitytool.vdf"
+              steamDisplayName = display token tag channel;
+              postInstall = ''
+                rm "$steamcompattool/compatibilitytool.vdf"
                 cat > "$steamcompattool/compatibilitytool.vdf" <<'VDF'
                 "compatibilitytools"
                 {
@@ -586,19 +566,22 @@ rec {
                     "${key token channel}"
                     {
                       "install_path" "."
-                      "display_name" "${display token tag channel}"
+                      "display_name" "@steamDisplayName@"
                       "from_oslist" "windows"
                       "to_oslist" "linux"
                     }
                   }
                 }
                 VDF
-                runHook postInstall
               '';
+              passthru = {
+                inherit tag token channel;
+                key = key token channel;
+                display = display token tag channel;
+              };
               meta = {
                 inherit homepage description license;
                 platforms = [ t.system ] ++ lib.optional foreign hostSystem;
-                sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
               };
             };
           channels =
