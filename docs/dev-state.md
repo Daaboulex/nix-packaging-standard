@@ -32,7 +32,7 @@ An editor, an assistant or a hook run by hand starts a tool without the shell's 
 
 | Tool | Pin outside the shell |
 |---|---|
-| ruff | The `ruff.toml` the hooks pass sets `cache-dir = ".devshell/ruff"`. Inside the shell `RUFF_CACHE_DIR` still wins. |
+| ruff | The `ruff.toml` the hooks pass sets `cache-dir = ".devshell/ruff"`. A repo with ruff settings of its own adds that line to them. Inside the shell `RUFF_CACHE_DIR` still wins. |
 | rumdl | None. Its config is in the store, so the hook writes no cache outside the shell. |
 | prek | None possible: it has no setting for its home. A commit made outside the shell keeps prek's own state in the user's cache folder, `.cache/prek`. |
 | pytest, coverage | None shipped. A repo that configures them in its own `pyproject.toml` sets the pin there. coverage resolves `data_file` against the working directory, not the file. |
