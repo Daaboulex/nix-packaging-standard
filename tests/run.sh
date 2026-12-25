@@ -3296,7 +3296,8 @@ publish_step() { # publish_step <workflow> <step name>
   ' "$standard_root/.github/workflows/$1" | sed "s|/tmp/candidate|$d/candidate|g" >"$d/step.sh"
 }
 written() { # written <env assignments...> -> the checker's verdict on the message the step commits
-  (cd "$d" && env PATH="$d/bin:$PATH" MESSAGE="$d/message" BRANCH=main "$@" bash -e "$d/step.sh" >/dev/null 2>&1) || return 9
+  (cd "$d" && env PATH="$d/bin:$PATH" STD="$standard_root" MESSAGE="$d/message" BRANCH=main BUILT_ON=base \
+    GITHUB_OUTPUT="$d/out" "$@" bash -e "$d/step.sh" >/dev/null 2>&1) || return 9
   bash "$standard_root/scripts/check-commit-message.sh" "$d/message" >"$d/verdict" 2>&1
 }
 publish_step package-maintenance.yml "Push the verified lock"
@@ -4978,7 +4979,8 @@ maintenance_step "Push the verified lock" >"$d/push.sh"
 published() { # published <branch> <files the verify jobs applied>  -> the step's exit code and the files its commit changed
   rm -rf "$d/publish"
   git clone -q "$d/origin.git" "$d/publish"
-  (cd "$d/publish" && HEALED='' BRANCH=$1 REGENERATED=$2 bash -e "$d/push.sh" >"$d/push.log" 2>&1)
+  (cd "$d/publish" && HEALED='' BRANCH=$1 REGENERATED=$2 STD="$standard_root" BUILT_ON=$(git rev-parse HEAD) \
+    GITHUB_OUTPUT="$d/pushed" bash -e "$d/push.sh" >"$d/push.log" 2>&1)
   echo "$? $(git -C "$d/origin.git" show --name-only --format= "$1" | paste -sd' ')"
 }
 check "publish pushes the lock and the regeneration in one commit" "0 flake.lock sources.nix" "$(published regenerated sources.nix)"
@@ -6000,6 +6002,60 @@ check "a desktop is ready once it answers, not once systemd-run says so" "0" "$(
 check "what a command prints comes back unchanged" "'one\\ntwo\\n'" "$(sed -n 2p "$d/session.log")"
 check "a command that fails is refused though systemd-run calls it a success" "refused: grep x list ended with status 1 and printed ''" "$(sed -n 3p "$d/session.log")"
 check "a command that gives no status is refused" "refused: grep x list ended with status unknown and printed ''" "$(sed -n 4p "$d/session.log")"
+echo "Test 114: a verified commit is pushed onto the commit it was built on, and the run starts once more when the branch has moved"
+d="$WORK/t114"
+mkdir -p "$d/bin"
+cat >"$d/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$CALLS"
+SH
+chmod +x "$d/bin/gh"
+push_onto() { # push_onto <stands-still|moved|refuses> <event that started the run> -> its exit code
+  rm -rf "$d/origin" "$d/run" "$d/other" "$d/calls" "$d/out"
+  : >"$d/calls"
+  : >"$d/out"
+  git init -q --bare -b main "$d/origin"
+  git clone -q "$d/origin" "$d/run" 2>/dev/null
+  git -C "$d/run" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m base
+  git -C "$d/run" push -q origin HEAD:main
+  built_on=$(git -C "$d/run" rev-parse HEAD)
+  git -C "$d/run" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m verified
+  case "$1" in
+  moved)
+    git clone -q "$d/origin" "$d/other"
+    git -C "$d/other" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m "pushed meanwhile"
+    git -C "$d/other" push -q origin HEAD:main
+    ;;
+  refuses)
+    printf '#!/usr/bin/env bash\nexit 1\n' >"$d/origin/hooks/pre-receive"
+    chmod +x "$d/origin/hooks/pre-receive"
+    ;;
+  esac
+  (cd "$d/run" && PATH="$d/bin:$PATH" CALLS="$d/calls" GITHUB_OUTPUT="$d/out" GITHUB_REPOSITORY=owner/repo \
+    GITHUB_EVENT_NAME="$2" bash "$standard_root/push-verified.sh" "$built_on" main update-retry >"$d/log" 2>&1)
+}
+on_main() { git -C "$d/origin" log -1 --format=%s main; }
+push_onto stands-still schedule
+check "a branch that stood still gets the commit, and nothing is dispatched" "0 verified pushed=yes 0" \
+  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
+push_onto moved schedule
+check "a branch that moved keeps what was pushed, and the run starts once more" \
+  "0 pushed meanwhile pushed=no api repos/owner/repo/dispatches -f event_type=update-retry" \
+  "$? $(on_main) $(cat "$d/out") $(cat "$d/calls")"
+check "the run says so" "1" "$(grep -c '^::notice::main moved from .* to .* while this run built' "$d/log")"
+push_onto moved repository_dispatch
+check "a retry that meets another push leaves the work to the next scheduled run" "0 pushed meanwhile pushed=no 0" \
+  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
+push_onto refuses schedule
+check "a push refused on a branch that stood still fails the run" "1 base  0" \
+  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
+for called in "package-update.yml update-retry" "package-maintenance.yml maintenance-retry"; do
+  read -r workflow retry <<<"$called"
+  check "$workflow pushes through it, and closes no issue when nothing was pushed" "1 1 0" \
+    "$(grep -cF "bash \"\$STD/push-verified.sh\" \"\$BUILT_ON\" \"\$BRANCH\" $retry" "$standard_root/.github/workflows/$workflow") $(
+      grep -A3 'issues this clean run resolves' "$standard_root/.github/workflows/$workflow" | grep -c "steps.push.outputs.pushed != 'no'"
+    ) $(grep -cF "git push origin \"HEAD:refs/heads/\$BRANCH\"" "$standard_root/.github/workflows/$workflow")"
+done
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

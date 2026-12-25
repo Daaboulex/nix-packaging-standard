@@ -265,8 +265,11 @@ jobs:
           path: /tmp/candidate
 
       - name: Push the verified update
+        id: push
         if: env.SUCCEEDED == 'true' && needs.update.outputs.updated == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT_ON: ${{ needs.update.outputs.sha }}
           OLDV: ${{ needs.update.outputs.old_version }}
           NEWV: ${{ needs.update.outputs.new_version }}
           PKG: ${{ needs.update.outputs.package_name }}
@@ -283,10 +286,10 @@ jobs:
           fi
           git commit -m "chore(update): ${PKG} ${NEWV}" -m "$(fold -s -w 72 <<<"$why")" \
             -m "Test: the flake checks, built by the run that made this commit"
-          git push origin "HEAD:refs/heads/$BRANCH"
+          bash "$STD/push-verified.sh" "$BUILT_ON" "$BRANCH" update-retry
 
       - name: Close the update-failed issues this clean run resolves
-        if: env.SUCCEEDED == 'true'
+        if: env.SUCCEEDED == 'true' && steps.push.outputs.pushed != 'no'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9 (node24)
         env:
           NEW_VERSION: ${{ needs.update.outputs.new_version }}
