@@ -168,6 +168,34 @@ rec {
       touch "$out"
     '';
 
+  inBareSession =
+    {
+      pkgs,
+      name,
+      script,
+      nativeBuildInputs ? [ ],
+    }:
+    pkgs.runCommand name
+      {
+        nativeBuildInputs = [
+          pkgs.xwayland-run
+          pkgs.weston
+          pkgs.dbus
+        ]
+        ++ nativeBuildInputs;
+        inherit script;
+        passAsFile = [ "script" ];
+      }
+      ''
+        export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/runtime" XDG_CONFIG_DIRS="$TMPDIR/no-config" XDG_DATA_DIRS=
+        mkdir -p "$HOME" "$XDG_CONFIG_DIRS"
+        mkdir -m 700 "$XDG_RUNTIME_DIR"
+        wlheadless-run -c weston --renderer=pixman --idle-time=0 --debug -- \
+          dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf -- \
+          bash "$scriptPath"
+        touch "$out"
+      '';
+
   guiStartsBare =
     {
       pkgs,
@@ -175,17 +203,11 @@ rec {
       program ? pkgs.lib.getExe app,
       seconds ? 20,
     }:
-    pkgs.runCommand "gui-starts-bare-${app.name}"
-      {
-        nativeBuildInputs = [
-          pkgs.weston
-          pkgs.dbus
-        ];
-      }
-      ''
-        bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString seconds} ${program}
-        touch "$out"
-      '';
+    inBareSession {
+      inherit pkgs;
+      name = "gui-starts-bare-${app.name}";
+      script = "bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString seconds} ${program}";
+    };
 
   # requirements.txt coverage gate for env+source python apps: an app shipped
   # as python.withPackages + upstream source has no wheel metadata, so

@@ -35,12 +35,13 @@ Set every option that is off by default in one of these checks or another: `std-
 | `pythonSitePackagesCheck { pkgs, drv, package, name? }` | A [first-party Python app](packaging/python.md) | The built output ships one top-level import package and its dist-info. |
 | `requirementsCoveredCheck { pkgs, env, src, file?, ignore? }` | A [Python env plus upstream source](packaging/python.md) | Every requirement in the source's requirements file is a distribution in the built env. |
 | `guiStartsBare { pkgs, app, program?, seconds? }` | A package whose program opens a window | The program shows a top-level window in a [bare session](#a-gui-in-a-bare-session) and is still running after `seconds`. |
+| `inBareSession { pkgs, name, script, nativeBuildInputs? }` | A program that has to do its work in a session | `script` succeeds in that same bare session. |
 | `sourceContainsPatch { pkgs, src, patch }` | The heal predicate of a [temporary patch](packaging/temporary-fixes.md) | It builds only when the patch applies in reverse, which means the source already carries the change. It never builds the package. |
 
 ### A GUI in a bare session
 
 A test inside a desktop session cannot see a dependency the desktop already provides: an icon theme, a settings schema, a portal.
-`guiStartsBare` starts the program where none of that exists, inside the Nix sandbox.
+`guiStartsBare` starts the program where none of that exists, inside the Nix sandbox. `inBareSession` runs a shell script there, for a check that also talks to the program. nixpkgs' `xwayland-run` starts and ends the session.
 
 ```nix
 checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
