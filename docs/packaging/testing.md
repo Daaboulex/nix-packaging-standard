@@ -9,7 +9,6 @@ Building proves that a program builds. Take the smallest test below that can fai
 | A generated config is one the program takes | The packaged program itself, called in a check | The Nix sandbox |
 | A program opens a window without a desktop's help | [`guiStartsBare`](../lib.md#a-gui-in-a-bare-session) | The Nix sandbox |
 | A program does its work in a session | [`inBareSession`](../lib.md#a-gui-in-a-bare-session) | The Nix sandbox |
-| A program that needs an X server | nixpkgs' `xvfb-run` | The Nix sandbox |
 | A service, a kernel module, a boot | `std.vm.<name>` | A virtual machine |
 | A program on a real desktop | `std.vm.<name>` with `desktops` | One virtual machine for each |
 

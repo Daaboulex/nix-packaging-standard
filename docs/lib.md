@@ -72,14 +72,15 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 
 | The session holds | |
 |---|---|
-| A compositor | Headless Weston with its software renderer. Wayland only, which `XDG_SESSION_TYPE` says as after a login: no X server. |
+| A compositor | Headless Weston with its software renderer. `XDG_SESSION_TYPE` says `wayland`, as after a login. |
+| An X server | Xwayland, as on any Wayland desktop, for a program that only speaks X11. |
 | A session bus | With no services, so no portal and no settings daemon answers. |
 | A home | Empty. No config and no desktop data on any search path. |
 | A GPU | None. OpenGL and Vulkan draw in software, through nixpkgs' Mesa. |
 
 | Outcome | Verdict |
 |---|---|
-| The compositor shows a top-level window of the program, and it still runs `seconds` later | Pass |
+| The compositor shows a top-level window of the program, and it still runs `seconds` later | Pass, and the log says whether the window came through Wayland or X11 |
 | The program runs for `windowSeconds` and shows no window | Fail |
 | The program exits, with or without a window | Fail, with its exit status and its output |
 

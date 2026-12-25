@@ -5789,7 +5789,7 @@ check "the Maintenance gate job fetches the one file it reads" "1" \
 check "the schema holds dormant to a reason" "string 1" "$(jq -r '.properties.dormant | "\(.type) \(.minLength)"' "$standard_root/update.schema.json")"
 check "a config pattern with the field is among those CI holds to the schema" "kept for reference" "$(jq -r '.dormant' "$standard_root/tests/configs/dormant.json" 2>&1)"
 
-echo "Test 110: guiStartsBare passes a program that shows a window in a bare session and stays up, however long the window takes, and fails one that shows none or exits"
+echo "Test 110: guiStartsBare passes a program that shows a window in a bare session and stays up, on Wayland or on X11 and however long the window takes, and fails one that shows none or exits"
 d="$WORK/t110"
 mkdir -p "$d"
 pinned_nixpkgs=$(nix eval --impure --raw --expr "(builtins.getFlake \"$standard_root\").inputs.nixpkgs.outPath")
@@ -5803,6 +5803,9 @@ nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "slow
 check "a program whose window takes longer than it then has to stay up passes" "0" "$?"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "by-session-type" ("printenv XDG_SESSION_TYPE | grep -x wayland && exec " + flower)')" >"$d/session-type.log" 2>&1
 check "a program that picks Wayland by the session type a login sets finds it" "0" "$?"
+nix build --no-link -L --impure --expr "$(started_bare 'pkgs.xeyes + "/bin/xeyes"')" >"$d/x11.log" 2>&1
+check "a program that only speaks X11 finds an X server, and the check says which of the two it took" "0 1" \
+  "$? $(grep -c 'weston-.* showed a top-level window on X11 and was still running 5 seconds later' "$d/x11.log")"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "idle" "exec sleep 600"' 5)" >"$d/idle.log" 2>&1
 check "a program that keeps running and shows no window fails, and the failure says so" "1 1" \
   "$? $(grep -c 'FAIL: weston-.* kept running for 5 seconds and the compositor never showed a top-level window of it' "$d/idle.log")"

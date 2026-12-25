@@ -213,7 +213,9 @@ rec {
         export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/runtime" XDG_SESSION_TYPE=wayland XDG_CONFIG_DIRS="$TMPDIR/no-config" XDG_DATA_DIRS=
         mkdir -p "$HOME" "$XDG_CONFIG_DIRS"
         mkdir -m 700 "$XDG_RUNTIME_DIR"
-        wlheadless-run -c weston --renderer=pixman --idle-time=0 --debug -- \
+        mkdir -m 1777 /tmp/.X11-unix
+        export DISPLAY=:0
+        wlheadless-run -c weston --renderer=pixman --idle-time=0 --debug --xwayland -- \
           dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf -- \
           bash "$scriptPath"
         touch "$out"
