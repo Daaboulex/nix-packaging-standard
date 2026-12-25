@@ -55,7 +55,7 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 | A compositor | Headless Weston with its software renderer. Wayland only: no X server. |
 | A session bus | With no services, so no portal and no settings daemon answers. |
 | A home | Empty. No config and no desktop data on any search path. |
-| A GPU | None. |
+| A GPU | None. OpenGL and Vulkan draw in software, through nixpkgs' Mesa. |
 
 | Outcome | Verdict |
 |---|---|

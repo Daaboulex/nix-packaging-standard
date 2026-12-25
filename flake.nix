@@ -1250,8 +1250,8 @@
 
           checks.gui-starts-bare = (import ./lib.nix).guiStartsBare {
             inherit pkgs;
-            app = pkgs.weston;
-            program = "${pkgs.weston}/bin/weston-flower";
+            app = pkgs.mesa-demos;
+            program = "${pkgs.mesa-demos}/bin/eglgears_wayland";
             seconds = 5;
           };
 

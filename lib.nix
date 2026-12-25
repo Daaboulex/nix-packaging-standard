@@ -181,6 +181,7 @@ rec {
           pkgs.xwayland-run
           pkgs.weston
           pkgs.dbus
+          pkgs.mesa.llvmpipeHook
         ]
         ++ nativeBuildInputs;
         inherit script;
