@@ -11,6 +11,7 @@ Building proves that a program builds. Take the smallest test below that can fai
 | A program does its work in a session | [`inBareSession`](../lib.md#a-gui-in-a-bare-session) | The Nix sandbox |
 | A service, a kernel module, a boot | `std.vm.<name>` | A virtual machine |
 | A program on a real desktop | `std.vm.<name>` with `desktops` | One virtual machine for each |
+| A package on another distribution | [nix-vm-test](#a-package-on-another-distribution) | One virtual machine for each |
 
 ## A test in a virtual machine
 
@@ -93,3 +94,8 @@ perSystem.std.vm.window = {
 COSMIC tells other programs which windows are open and nothing more. There `active` is never true, `frame` is all zero, and asking for the focus or closing a window ends the test with that reason.
 
 A desktop is added in `flake-modules/vm.nix` and `vm/std_desktop.py`: the name of nixpkgs' test of it, the tool that lists its windows, and the standard's own test on it.
+
+## A package on another distribution
+
+[nix-vm-test](https://github.com/numtide/nix-vm-test) runs nixpkgs' test driver, with the same kind of script, on Debian, Ubuntu, Fedora, Rocky and Arch.
+The standard does not wrap it: the repo that needs it declares it in its own flake. Its machines have no Secure Boot and cannot restart, so a test of either drives QEMU itself.
