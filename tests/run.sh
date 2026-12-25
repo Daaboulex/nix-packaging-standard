@@ -5917,6 +5917,71 @@ check "a client that takes any command fails, because it could not refuse one" "
 parsed gone pkgs.hello "demo set volume 3"
 check "a client that is not in its package fails" "1 1" \
   "$? $(grep -c '^demo-commands-parse> demo ends with status 127 on: demo set volume 3$' "$d/gone.log")"
+echo "Test 113: a command in a desktop session is judged by the status it ends with, also when systemd-run calls it a success"
+d="$WORK/t113"
+mkdir -p "$d"
+cat >"$d/session.py" <<'PY'
+import sys
+
+sys.path.insert(0, sys.argv[1])
+
+import std_desktop  # noqa: E402
+
+
+class Machine:
+    name = "machine"
+
+    def __init__(self, *said):
+        self.said = list(said)
+
+    def wait_for_file(self, path):
+        pass
+
+    def wait_for_unit(self, unit, user):
+        pass
+
+    def execute(self, command):
+        return self.said.pop(0)
+
+    def succeed(self, command):
+        status, output = self.execute(command)
+        assert status == 0, output
+        return output
+
+    def wait_until_succeeds(self, command):
+        while True:
+            status, output = self.execute(command)
+            if status == 0:
+                return output
+
+
+def told(status, output, by_systemd=0):
+    return by_systemd, f"{output}\n{status}\n"
+
+
+def questions_left_when_ready():
+    machine = Machine(told(1, ""), told(0, "b true\n"))
+    std_desktop.Plasma(machine, "alice", 1000).ready()
+    return len(machine.said)
+
+
+def run(*said):
+    try:
+        return std_desktop.Sway(Machine(said), "alice", 1000).run("grep x list")
+    except AssertionError as error:
+        return f"refused: {error}"
+
+
+print(questions_left_when_ready())
+print(repr(run(*told(0, "one\ntwo\n"))))
+print(run(*told(1, "")))
+print(run(0, ""))
+PY
+python3 -I "$d/session.py" "$standard_root/vm" >"$d/session.log" 2>&1
+check "a desktop is ready once it answers, not once systemd-run says so" "0" "$(sed -n 1p "$d/session.log")"
+check "what a command prints comes back unchanged" "'one\\ntwo\\n'" "$(sed -n 2p "$d/session.log")"
+check "a command that fails is refused though systemd-run calls it a success" "refused: grep x list ended with status 1 and printed ''" "$(sed -n 3p "$d/session.log")"
+check "a command that gives no status is refused" "refused: grep x list ended with status unknown and printed ''" "$(sed -n 4p "$d/session.log")"
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

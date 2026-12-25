@@ -37,7 +37,11 @@ class Desktop:
         """Wait until the user is logged in and the desktop answers."""
         self.machine.wait_for_file(f"/run/user/{self.uid}/bus")
         self.machine.wait_for_unit("default.target", self.user)
-        self.machine.wait_until_succeeds(self._unit("--wait --pipe", self.ANSWERS))
+        self._until(
+            lambda: self._ask(self.ANSWERS)[0] == "0",
+            lambda: f"the desktop does not answer {self.ANSWERS}",
+            900,
+        )
 
     def windows(self) -> list[Window]:
         raise NotImplementedError
@@ -56,9 +60,22 @@ class Desktop:
             f"systemd-run --user --quiet --collect --setenv=PATH {options} -- sh -c {shlex.quote(command)}"
         )
 
+    def _ask(self, command: str) -> tuple[str, str]:
+        """The status a command in the session ends with, and what it prints."""
+        # why: systemd-run calls a failed unit a success once the failed units are reset, as a starting desktop does
+        said = self.machine.execute(
+            self._unit("--wait --pipe", f"({command}\n); printf '\\n%s\\n' $?")
+        )[1]
+        output, _, status = said.removesuffix("\n").rpartition("\n")
+        return status, output
+
     def run(self, command: str) -> str:
         """Run a command in the session and return what it prints. A command that fails fails the test."""
-        return self.machine.succeed(self._unit("--wait --pipe", command))
+        status, output = self._ask(command)
+        assert status == "0", (
+            f"{command} ended with status {status or 'unknown'} and printed {output!r}"
+        )
+        return output
 
     def start(self, command: str) -> None:
         """Start a program in the session and leave it running. Its output goes to the journal."""
