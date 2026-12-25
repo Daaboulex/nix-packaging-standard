@@ -26,6 +26,7 @@ checks.module-eval-nixos = inputs.std.lib.nixosModuleCheck {
 ```
 
 Set every option that is off by default in one of these checks or another: `std-module-options` names each one that stays unset, `null`, `false` or empty in all of them.
+It looks at every check of every system in one evaluation. So a check that evaluates much to reach its verdict keeps the `assert` in an attribute of its derivation, `holds = assert ...; true;`. In front of `runCommand` it runs whenever something looks at the check, and a few of those together pass the memory a runner has.
 
 ### The commands a module generates
 
