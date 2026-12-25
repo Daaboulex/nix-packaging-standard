@@ -74,6 +74,7 @@ Packaging rules, one page each:
 |---|---|
 | [When a package is done](docs/packaging/done.md) | Six questions, and what answers each. |
 | [Testing a program that runs](docs/packaging/testing.md) | Which test to use: the sandbox, a virtual machine of either system, or real desktops. |
+| [Confining a program](docs/packaging/sandbox.md) | A sandbox around a packaged program, or around a Windows program under Wine, opt-in. |
 | [Overlays](docs/packaging/overlays.md) | An overlay composes against the consumer's package set. |
 | [Git-tracking packages](docs/packaging/git-tracking.md) | A `*-git` package inherits from nixpkgs. |
 | [Patching](docs/packaging/patching.md) | Edits to upstream source fail loudly when upstream moves. |

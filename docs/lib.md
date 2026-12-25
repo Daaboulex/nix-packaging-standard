@@ -1,7 +1,7 @@
 # `lib`
 
 Helpers a consumer reaches as `inputs.std.lib.<name>`.
-A helper is added when a repo needs it, and its arguments are read in `lib.nix`.
+A helper is added when a repo needs it, and its arguments are read in `lib.nix`, those of a sandbox in `sandbox.nix`.
 
 ## Checks for a module
 
@@ -94,6 +94,8 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 
 | Helper | Kind | Use |
 |---|---|---|
+| `sandboxed { pkgs, package, permissions, program? }` | function | The package with its program in a sandbox. See [confining a program](packaging/sandbox.md). |
+| `jail { pkgs, basePermissions? }` | function | jail.nix with the standard's additions, for a sandbox whose binds are only known at launch. |
 | `steamCompatTool` | function | Packages a prebuilt Proton build. See [Steam compatibility tools](packaging/steam-compat-tools.md). |
 | `patchAssertions` | shell text | Assertions for a `postPatch` that edits upstream source. See [changing upstream source](packaging/patching.md). |
 | `mkDevShell { pkgs, config } args` | function | A dev shell that cannot get the order of its hook wrong. See [dev state](dev-state.md). |

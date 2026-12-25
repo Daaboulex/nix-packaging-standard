@@ -8,6 +8,7 @@
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    jail-nix.url = "git+https://git.sr.ht/~alexdavid/jail.nix";
   };
 
   outputs =
@@ -23,7 +24,7 @@
       # Helper functions consumed as inputs.std.lib.*. Module repos add a
       # module-instantiation check with nixosModuleCheck / homeModuleCheck.
       # Added as repos need them, never speculatively.
-      flake.lib = import ./lib.nix;
+      flake.lib = import ./lib.nix // import ./sandbox.nix inputs.jail-nix.lib;
 
       imports = [
         inputs.git-hooks.flakeModule
@@ -70,7 +71,10 @@
             paths = [ "." ];
           };
 
-          std.vm = import ./tests/vm { inherit pkgs; };
+          std.vm = import ./tests/vm {
+            inherit pkgs;
+            inherit (inputs.self.lib) sandboxed;
+          };
 
           pre-commit.settings.hooks = lib.mkMerge [
             (
@@ -115,6 +119,8 @@
                 );
               };
               tests = {
+                sandbox = false;
+                sandboxed-window-sway = true;
                 service = false;
                 session-gnome = true;
                 session-plasma = true;
@@ -124,7 +130,10 @@
               expected = {
                 inCi = {
                   x86_64-linux = lib.mapAttrs' (name: lib.nameValuePair "vm-${name}") tests;
-                  aarch64-linux.vm-service = false;
+                  aarch64-linux = {
+                    vm-sandbox = false;
+                    vm-service = false;
+                  };
                 };
                 byName = tests;
                 forAnotherSystem = lib.genAttrs (import ./systems.nix) (_: lib.mapAttrs (_: _: false) tests);
@@ -1247,6 +1256,29 @@
                 fi
                 touch "$out"
               '';
+
+          checks.sandboxed-starts-nothing-outside =
+            let
+              withMenuEntryFor =
+                program:
+                inputs.self.lib.sandboxed {
+                  inherit pkgs;
+                  permissions = _: [ ];
+                  package = pkgs.runCommand "two-programs" { meta.mainProgram = "confined"; } ''
+                    mkdir -p "$out/bin" "$out/share/applications"
+                    ln -s ${lib.getExe pkgs.hello} "$out/bin/confined"
+                    ln -s ${lib.getExe pkgs.hello} "$out/bin/other"
+                    echo "Exec=$out/bin/${program} %U" >"$out/share/applications/entry.desktop"
+                  '';
+                };
+              kept = withMenuEntryFor "confined";
+              refused = pkgs.testers.testBuildFailure (withMenuEntryFor "other");
+            in
+            pkgs.runCommand "sandboxed-starts-nothing-outside" { } ''
+              grep -xF "Exec=${kept}/bin/confined %U" ${kept}/share/applications/entry.desktop
+              grep -F "starts a program of two-programs outside the sandbox" ${refused}/testBuildFailure.log
+              touch "$out"
+            '';
 
           checks.gui-starts-bare = (import ./lib.nix).guiStartsBare {
             inherit pkgs;

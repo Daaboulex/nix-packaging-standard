@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, sandboxed }:
 let
   probe = pkgs.stdenv.mkDerivation {
     name = "std-probe";
@@ -18,8 +18,143 @@ let
       chmod +x "$out/bin/std-probe"
     '';
   };
+
+  reach = pkgs.writeShellApplication {
+    name = "reach";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.jq
+      pkgs.procps
+      pkgs.systemd
+    ];
+    text = ''
+      answer() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
+      service_manager() {
+        answer busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "$@"
+      }
+      jq --null-input --compact-output \
+        --arg home "$(ls -A "$HOME")" \
+        --argjson environment "$(answer test -n "''${TOKEN:-}")" \
+        --argjson system "$(answer test -e /run/current-system)" \
+        --argjson processes "$(answer pgrep -x systemd)" \
+        --argjson network "$(answer grep -q eth0 /proc/net/dev)" \
+        --argjson allowed_call "$(service_manager GetDefaultTarget)" \
+        --argjson other_call "$(service_manager GetUnit s default.target)" \
+        '$ARGS.named'
+    '';
+  };
+
+  reachWithMenuEntry =
+    pkgs.runCommand "std-reach"
+      {
+        pname = "std-reach";
+        version = "1";
+        meta.mainProgram = "std-reach";
+      }
+      ''
+        mkdir -p "$out/bin" "$out/share/applications"
+        ln -s ${pkgs.lib.getExe reach} "$out/bin/std-reach"
+        printf '[Desktop Entry]\nType=Application\nName=Reach\nExec=%s\n' "$out/bin/std-reach" \
+          >"$out/share/applications/std-reach.desktop"
+      '';
+
+  confined = sandboxed {
+    inherit pkgs;
+    package = reachWithMenuEntry;
+    permissions =
+      combinators: with combinators; [
+        graphics
+        (session-bus {
+          call = [
+            "org.freedesktop.systemd1=org.freedesktop.systemd1.Manager.GetDefaultTarget@/org/freedesktop/systemd1"
+          ];
+        })
+      ];
+  };
 in
 {
+  sandbox = {
+    emulate = true;
+    nodes.machine = {
+      environment.systemPackages = [ confined ];
+      users.users.alice = {
+        isNormalUser = true;
+        uid = 1000;
+        linger = true;
+      };
+    };
+    testScript = ''
+      import json
+
+      NOTHING_BUT_THE_ALLOWED_CALL = {
+          "home": "",
+          "environment": False,
+          "system": False,
+          "processes": False,
+          "network": False,
+          "allowed_call": True,
+          "other_call": False,
+      }
+
+
+      def reached_by(program):
+          said = machine.succeed(f"su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 TOKEN=secret {program}'")
+          return json.loads(said)
+
+
+      machine.wait_for_unit("multi-user.target")
+      machine.wait_for_unit("default.target", "alice")
+      machine.succeed("su - alice -c 'touch private'")
+
+      with subtest("a program in the sandbox reaches what it was given and nothing else"):
+          reached = reached_by("std-reach")
+          assert reached == NOTHING_BUT_THE_ALLOWED_CALL, reached
+
+      with subtest("so does the one its menu entry starts"):
+          entry = "/run/current-system/sw/share/applications/std-reach.desktop"
+          reached = reached_by(machine.succeed(f"sed -n s/^Exec=//p {entry}").strip())
+          assert reached == NOTHING_BUT_THE_ALLOWED_CALL, reached
+
+      with subtest("it leaves nothing behind"):
+          machine.fail("ls -d /tmp/tmp.*")
+
+      with subtest("the same program outside reaches all of it"):
+          reached = reached_by("${confined.unconfined}/bin/std-reach")
+          assert "private" in reached.pop("home").split(), reached
+          assert all(reached.values()), reached
+    '';
+  };
+
+  sandboxed-window = {
+    desktops = [ "sway" ];
+    nodes.machine.nix.enable = true;
+    nodes.machine.environment.systemPackages = [
+      (sandboxed {
+        inherit pkgs;
+        package = probe;
+        permissions =
+          combinators: with combinators; [
+            gui
+            graphics
+            (session-bus { })
+          ];
+      })
+    ];
+    testScript = ''
+      with subtest("a sandboxed program shows its window"):
+          desktop.start("std-probe")
+          window = desktop.wait_for_window("std probe")
+          assert window.title == "Std probe", window
+
+      with subtest("closing it ends the sandbox and leaves nothing behind"):
+          desktop.close("std probe")
+          desktop.wait_until_closed("std probe")
+          machine.wait_until_fails("pgrep -u alice bwrap", timeout=60)
+          machine.wait_until_fails("ls -d /tmp/tmp.*/socket", timeout=60)
+    '';
+  };
+
   service = {
     emulate = true;
     nodes.machine.systemd.services.probe = {
