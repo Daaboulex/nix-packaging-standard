@@ -5,7 +5,8 @@ Building proves that a program builds. Take the smallest test below that can fai
 | To prove | Use | Runs in |
 |---|---|---|
 | A module evaluates and sets what it should | [`nixosModuleCheck`, `homeModuleCheck`](../lib.md#checks-for-a-module) | The evaluation |
-| A generated command or config is one the program takes | The packaged program itself, called in a check | The Nix sandbox |
+| A generated command is one the program takes | [`commandsParse`](../lib.md#the-commands-a-module-generates) | The Nix sandbox |
+| A generated config is one the program takes | The packaged program itself, called in a check | The Nix sandbox |
 | A program opens a window without a desktop's help | [`guiStartsBare`](../lib.md#a-gui-in-a-bare-session) | The Nix sandbox |
 | A program does its work in a session | [`inBareSession`](../lib.md#a-gui-in-a-bare-session) | The Nix sandbox |
 | A program that needs an X server | nixpkgs' `xvfb-run` | The Nix sandbox |

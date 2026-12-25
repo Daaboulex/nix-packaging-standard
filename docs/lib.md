@@ -10,6 +10,7 @@ A helper is added when a repo needs it, and its arguments are read in `lib.nix`.
 | `nixosModuleCheck { nixpkgs, system, module, config?, overlays? }` | A repo that ships a NixOS module | The module evaluates in full, options, assertions and every `mkIf` path, without building the closure. `overlays` supplies the repo's overlay when the module names a package only the overlay holds. |
 | `homeModuleCheck { nixpkgs, home-manager, system, module, config?, overlays? }` | A repo that ships a Home Manager module | The same, with unfree packages allowed. |
 | `assertionRefusalCheck { pkgs, name, assertions, message }` | A module that must refuse a configuration | A failed assertion in `assertions` contains `message`. It reads the assertions alone, so a configuration that fails for another reason fails the test. |
+| `commandsParse { pkgs, name, client, scripts, program?, command? }` | A module that writes a script which configures a daemon through its command line client | The packaged client takes every command in `scripts`. See [below](#the-commands-a-module-generates). |
 
 ```nix
 checks.module-eval-nixos = inputs.std.lib.nixosModuleCheck {
@@ -25,6 +26,24 @@ checks.module-eval-nixos = inputs.std.lib.nixosModuleCheck {
 ```
 
 Set every option that is off by default in one of these checks or another: `std-module-options` names each one that stays unset, `null`, `false` or empty in all of them.
+
+### The commands a module generates
+
+A client that parses its arguments refuses an unknown one without a daemon, so every command can be tried in the Nix sandbox. A release that drops or renames one then fails the check instead of a user's login.
+
+```nix
+checks.apply-commands-parse = inputs.std.lib.commandsParse {
+  inherit pkgs;
+  name = "apply-commands-parse";
+  client = pkgs.foo;
+  scripts = [ evaluated.config.systemd.services.foo-apply.serviceConfig.ExecStart ];
+};
+```
+
+- `scripts` holds the script once for each configuration that generates other commands: every option set, and once for each value of an option with a fixed list.
+- `program` is the client's name where it is not `meta.mainProgram`.
+- `command` is the extended regular expression that finds a command in a line, with the command as its first group. The default takes a line that starts with `program`, and such a line that a pattern of your own leaves out fails the check.
+- A command passes when the client ends with status 0 or 1. The check first tries a command no client has, and fails when that one is taken.
 
 ## Checks for a package
 

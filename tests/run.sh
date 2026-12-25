@@ -5876,6 +5876,45 @@ sed '/perSystem.std.secretspec = {/,/};/d' "$d/consumer/flake.nix" >"$d/plain/fl
 (cd "$d/plain" && git init -q && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m fixture) >>"$d/setup.log" 2>&1
 check "a repo that did not opt in has no such check and no such tools in its shell" "false " \
   "$(cd "$d/plain" && nix eval ".#checks.$sys" --apply 'c: c ? std-secretspec' 2>"$d/plain.log") $(cd "$d/plain" && nix eval --raw ".#devShells.$sys.default.nativeBuildInputs" --apply 'ps: builtins.concatStringsSep " " (builtins.filter (n: n == "age" || n == "secretspec") (map (p: p.pname or "") ps))' 2>>"$d/plain.log")"
+echo "Test 112: commandsParse passes scripts whose every command the packaged client takes, and fails when it cannot tell"
+d="$WORK/t112"
+mkdir -p "$d"
+cat >"$d/picky.sh" <<'EOF'
+case $1 in
+set) exit 1 ;;
+*)
+  echo "unknown command $1" >&2
+  exit 2
+  ;;
+esac
+EOF
+echo "exit 1" >"$d/takes-any.sh"
+demo_from() {
+  printf 'pkgs.writeShellScriptBin "demo" (builtins.readFile (/. + "%s"))' "$1"
+}
+parsed() {
+  printf '%s\n' "${@:3}" | head -c -1 >"$d/$1.commands"
+  nix build -L --no-link --impure --expr "$(printf 'let pkgs = import (/. + "%s") { system = builtins.currentSystem; }; in (import (/. + "%s/lib.nix")).commandsParse { inherit pkgs; name = "demo-commands-parse"; program = "demo"; client = %s; scripts = [ (pkgs.writeText "apply" (builtins.readFile (/. + "%s"))) ]; %s }' \
+    "$pinned_nixpkgs" "$standard_root" "$2" "$d/$1.commands" "${pattern:-}")" >"$d/$1.log" 2>&1
+}
+parsed takes "$(demo_from "$d/picky.sh")" "  demo set volume 3" "echo done" "demo set mute"
+check "a script whose every command the client takes passes, with no daemon to answer" "0 1" \
+  "$? $(grep -c '^demo-commands-parse> demo takes all 2 commands$' "$d/takes.log")"
+parsed refuses "$(demo_from "$d/picky.sh")" "demo set volume 3" "demo unset mute"
+check "a command the client refuses fails, and is named" "1 1" \
+  "$? $(grep -c '^demo-commands-parse> demo ends with status 2 on: demo unset mute$' "$d/refuses.log")"
+parsed empty "$(demo_from "$d/picky.sh")" "echo done"
+check "a script with no command fails instead of passing on nothing" "1 1" \
+  "$? $(grep -c '^demo-commands-parse> FAIL: no line of .* so there is no command to try$' "$d/empty.log")"
+pattern='command = "^run (demo .*)$";' parsed wrapped "$(demo_from "$d/picky.sh")" "run demo set volume 3" "demo set mute"
+check "a command the pattern leaves out fails, though the ones it finds are taken" "1 1 1" \
+  "$? $(grep -c '^demo-commands-parse> demo set mute$' "$d/wrapped.log") $(grep -c '^demo-commands-parse> FAIL: .* matches none of these 1 lines, and each starts with demo$' "$d/wrapped.log")"
+parsed blind "$(demo_from "$d/takes-any.sh")" "demo set volume 3"
+check "a client that takes any command fails, because it could not refuse one" "1 1" \
+  "$? $(grep -c '^demo-commands-parse> FAIL: demo does not refuse a command it does not have' "$d/blind.log")"
+parsed gone pkgs.hello "demo set volume 3"
+check "a client that is not in its package fails" "1 1" \
+  "$? $(grep -c '^demo-commands-parse> demo ends with status 127 on: demo set volume 3$' "$d/gone.log")"
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

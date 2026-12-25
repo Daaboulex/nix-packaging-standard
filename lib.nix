@@ -168,6 +168,28 @@ rec {
       touch "$out"
     '';
 
+  commandsParse =
+    {
+      pkgs,
+      name,
+      client,
+      program ? client.meta.mainProgram,
+      command ? "^[[:space:]]*(${program} .*)$",
+      scripts,
+    }:
+    pkgs.runCommand name { nativeBuildInputs = [ client ]; } ''
+      bash ${./scripts/commands-parse.sh} ${
+        pkgs.lib.escapeShellArgs (
+          [
+            program
+            command
+          ]
+          ++ scripts
+        )
+      }
+      touch "$out"
+    '';
+
   inBareSession =
     {
       pkgs,

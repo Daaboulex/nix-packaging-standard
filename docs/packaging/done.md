@@ -20,7 +20,7 @@ The checks answer what a program can answer. A person answers the rest once, and
 Evaluating such a module proves nothing about the program: the commands it runs or the requests it sends can be ones the program dropped long ago.
 Hold it to the packaged program itself:
 
-- Give every command the module can generate to the packaged client, with every option set. A client that parses its arguments refuses an unknown one without a daemon.
+- Give every command the module can generate to the packaged client, with every option set: [`commandsParse`](../lib.md#the-commands-a-module-generates).
 - Where the daemon starts inside a build, start it, apply the configuration and read the result back. Applying it again must change nothing.
 - Where the program publishes a description of its interface, hold the requests to the one in the packaged source.
 - When the repo also exports a running configuration, read the export with the module: a field the module does not take is a field a user loses.
