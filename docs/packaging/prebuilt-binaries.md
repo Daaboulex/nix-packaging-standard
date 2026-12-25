@@ -21,3 +21,16 @@ The fixed-output hash tells the two cases apart:
 |---|---|
 | Equals what upstream serves now | The corruption is local: a fixup phase changed the binary. |
 | Differs from it | Upstream replaced the artifact: pin it again and say so in the commit. |
+
+## An AppImage
+
+nixpkgs' `appimageTools.extract` reports success when `unsquashfs` fails half way, on a full disk for example, and the package is then built from what was written.
+Run its script with stop on error instead:
+
+```nix
+runCommand "${pname}-${version}-extracted" { nativeBuildInputs = [ appimageTools.appimage-exec ]; } ''
+  bash -e "$(type -P appimage-exec.sh)" -x "$out" ${src}
+''
+```
+
+nixpkgs needs `set -e` in [`appimage-exec.sh`](https://github.com/NixOS/nixpkgs/blob/master/pkgs/build-support/appimage/appimage-exec.sh); once it has that, use `appimageTools.extract` again.

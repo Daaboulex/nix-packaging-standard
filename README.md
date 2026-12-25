@@ -71,6 +71,7 @@ Packaging rules, one page each:
 
 | Page | Covers |
 |---|---|
+| [When a package is done](docs/packaging/done.md) | Six questions, and what answers each. |
 | [Overlays](docs/packaging/overlays.md) | An overlay composes against the consumer's package set. |
 | [Git-tracking packages](docs/packaging/git-tracking.md) | A `*-git` package inherits from nixpkgs. |
 | [Patching](docs/packaging/patching.md) | Edits to upstream source fail loudly when upstream moves. |
