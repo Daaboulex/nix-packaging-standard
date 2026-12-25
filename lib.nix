@@ -448,7 +448,15 @@ rec {
   # and HF_HOME (shared registry/model caches belong to the machine config,
   # an explicit owner choice). Extend per tool from the same seam.
   devStateHook = ''
-    export DEVSHELL_STATE="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.devshell"
+    DEVSHELL_STATE="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    if grep -qsF -- "''${DEVSHELL_OF-}" "$DEVSHELL_STATE/flake.nix" || [ -z "''${DEVSHELL_OF-}" ]; then
+      DEVSHELL_STATE="$DEVSHELL_STATE/.devshell"
+    else
+      echo "devStateHook: this is the dev shell of another project: $DEVSHELL_OF. It changes nothing in $DEVSHELL_STATE." >&2
+      DEVSHELL_STATE="''${XDG_RUNTIME_DIR:-/tmp}/d$(printf '%s' "$DEVSHELL_OF" | sha256sum | cut -c1-6)"
+    fi
+    export DEVSHELL_STATE
+    unset DEVSHELL_OF
     mkdir -p "$DEVSHELL_STATE"
     DEVSHELL_TMP="''${XDG_RUNTIME_DIR:-/tmp}/d$(printf '%s' "$DEVSHELL_STATE" | sha256sum | cut -c1-6)"
     mkdir -p "$DEVSHELL_TMP"
@@ -489,13 +497,16 @@ rec {
   # and runs the hook tool before the pins exist, writing its cache into the home.
   # Here devStateHook runs, then a git worktree gets a hooks folder of its own,
   # then the hook wrappers another hook tool generated are removed, then the
-  # installation script, then the caller's own hook.
+  # installation script, then the caller's own hook. Started in the folder of
+  # another project, the shell leaves the three in the middle out.
   mkDevShell =
     { pkgs, config }:
     args:
     let
       inherit (config.pre-commit) settings;
       git = pkgs.lib.getExe settings.gitPackage;
+      flake = settings.rootSrc + "/flake.nix";
+      description = (import flake).description or "";
     in
     pkgs.mkShell (
       builtins.removeAttrs args [
@@ -508,10 +519,12 @@ rec {
         passthru = (args.passthru or { }) // {
           hookConfig = settings.configFile;
         };
+        DEVSHELL_OF = pkgs.lib.optionalString (pkgs.lib.hasInfix description (builtins.readFile flake)) description;
         shellHook =
           devStateHook
           + ''
-            if common=$(${git} rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+            if [ "$DEVSHELL_STATE" = "$(${git} rev-parse --show-toplevel 2>/dev/null)/.devshell" ]; then
+              common=$(${git} rev-parse --path-format=absolute --git-common-dir)
               own=$(${git} rev-parse --absolute-git-dir)
               if [ "$own" != "$common" ] && [ "$(${git} rev-parse --path-format=absolute --git-path hooks)" != "$own/hooks" ]; then
                 ${git} config extensions.worktreeConfig true
@@ -533,9 +546,11 @@ rec {
                   ;;
                 esac
               done
-            fi
           ''
           + config.pre-commit.installationScript
+          + ''
+            fi
+          ''
           + (args.shellHook or "");
       }
     );

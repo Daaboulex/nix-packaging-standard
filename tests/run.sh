@@ -6056,6 +6056,44 @@ for called in "package-update.yml update-retry" "package-maintenance.yml mainten
       grep -A3 'issues this clean run resolves' "$standard_root/.github/workflows/$workflow" | grep -c "steps.push.outputs.pushed != 'no'"
     ) $(grep -cF "git push origin \"HEAD:refs/heads/\$BRANCH\"" "$standard_root/.github/workflows/$workflow")"
 done
+echo "Test 115: a dev shell started in another repo's folder changes nothing there and says whose shell it is, and a clone of its own repo at another commit is its own"
+d="$WORK/t115"
+mkdir -p "$d/run" "$d/tmp" "$d/plain"
+cat >"$d/state.sh" <<'SH'
+printf '%s|%s\n' "$DEVSHELL_STATE" "${DEVSHELL_OF-unset}"
+SH
+start() { # start <flake> <folder> <log>
+  (cd "$2" && TMPDIR="$d/tmp" XDG_RUNTIME_DIR="$d/run" nix develop "$1" -c bash "$d/state.sh") 2>"$3" | tail -n 1
+}
+holds() { # holds <repo>
+  git -C "$1" config --local --list
+  (cd "$1" && find . -printf '%p %y %l %s %T@\n' | sort)
+}
+for name in ours theirs; do
+  mkdir "$d/$name"
+  hooked_consumer "$d/$name" '"^LICENSE$"' "$standard_root"
+  sed -i "1s/.*/{\n  description = \"the fixture called $name\";/" "$d/$name/flake.nix"
+  printf '.devshell/\n.pre-commit-config.yaml\n' >"$d/$name/.gitignore"
+  (cd "$d/$name" && git init -q -b main && git config user.name t && git config user.email t@localhost &&
+    git add -A && git commit -q -m fixture) >>"$d/setup.log" 2>&1
+  check "the shell of the repo called $name keeps its state in its own checkout" "$d/$name/.devshell|unset" "$(start "$d/$name" "$d/$name" "$d/$name.log")"
+  check "installs its hooks there" "" "$(bash "$standard_root/scripts/hook-live.sh" "$d/$name")"
+  check "and says nothing about another project" "0" "$(grep -c 'the fixture called' "$d/$name.log")"
+done
+before=$(holds "$d/theirs")
+state=$(start "$d/ours" "$d/theirs" "$d/foreign.log")
+check "a shell started in another repo's folder enters" "0" "$?"
+check "and leaves every file, link, hook and setting there as it was" "" "$(diff <(printf '%s\n' "$before") <(holds "$d/theirs"))"
+check "it says once whose shell it is and where it stands" "1" "$(grep -F 'the fixture called ours' "$d/foreign.log" | grep -cF "$d/theirs")"
+check "and keeps its state under the runtime dir" "yes" "$(case $state in "$d/run/"?*"|unset") echo yes ;; *) echo no ;; esac)"
+start "$d/ours" "$d/plain" "$d/plain.log" >/dev/null
+check "a folder that is no repo stays empty" "" "$(ls -A "$d/plain")"
+git clone -q "$d/ours" "$d/clone" >>"$d/setup.log" 2>&1
+hooked_consumer "$d/clone" '"^LICENSE$" "\\.patch$"' "$standard_root"
+sed -i '1s/.*/{\n  description = "the fixture called ours";/' "$d/clone/flake.nix"
+check "a clone of its own repo with another flake.nix is its own checkout" "$d/clone/.devshell|unset" "$(start "$d/ours" "$d/clone" "$d/clone.log")"
+check "and gets the hooks" "" "$(bash "$standard_root/scripts/hook-live.sh" "$d/clone")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

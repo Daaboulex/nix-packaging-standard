@@ -79,6 +79,14 @@ Every shell is built by `lib.mkDevShell`, which runs these in order:
 
 `std-devshell-order` refuses a shell that runs the hook tool before the pins, since the tool would write its cache into the home first.
 
+### In the folder of another project
+
+`nix develop <flake>` runs these steps in the folder it is started from, whatever project that is.
+
+- The folder is the shell's own when the `flake.nix` at its top holds the `description` of the shell's flake. So a worktree or a clone at another commit is its own.
+- In any other folder steps 2 to 4 are left out, and the state goes to a folder under `$XDG_RUNTIME_DIR` that a reboot clears.
+- A `description` with an escape in it, such as `\"`, does not stand in the file as it reads. Such a shell takes every folder as its own.
+
 ### Where the hooks are installed
 
 - On Git 2.54 or later, [prek](https://prek.j178.dev/reference/cli/) registers its hooks in git's config: the repository's for a main checkout, the worktree's own for a linked worktree. It writes no hook file.
