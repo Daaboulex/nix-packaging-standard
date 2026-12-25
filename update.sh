@@ -1003,7 +1003,12 @@ if [ -n "$VARIANT_ASSETS" ]; then
     variant="${a_name#"$VA_MATCH"}"
     variant="${variant%"$VA_SUFFIX"}"
     case "$variant" in
-    "" | *[!A-Za-z0-9_]*) continue ;;
+    "" | [!A-Za-z_]* | *[!A-Za-z0-9_-]*)
+      err "variantAssets: asset '$a_name' gives the variant name '$variant', which cannot be a Nix attribute name. Narrow assetPrefix or assetSuffix until the asset no longer matches"
+      output "updated" "false"
+      output "error_type" "config-error"
+      exit 1
+      ;;
     esac
     VA_URL[$variant]=$a_url
     VA_NAMED_BY_ASSET[$variant]=1

@@ -1159,6 +1159,32 @@ check "error_type hash-extraction" "hash-extraction" "$(get "$d" error_type)"
 check "the prefetch's own line reaches the log" "1" "$(grep -c 'stub: the prefetch says why it failed' "$d/log")"
 
 # ---- Test 15: tagFilter match beyond the first page -------------------------
+echo "Test 14e: a variant named with a hyphen is taken, and a name Nix cannot hold as an attribute fails the run"
+d="$WORK/t14e"
+mkdir -p "$d/.github"
+cp "$WORK/t14/.github/update.json" "$d/.github/update.json"
+u="https://example.invalid/GE-Proton11-4/GE-Proton11-4"
+cat >"$d/releases.json" <<JSON
+[ { "tag_name": "GE-Proton11-4", "draft": false, "prerelease": false,
+    "assets": [
+      { "name": "GE-Proton11-4-x86_64.tar.gz", "browser_download_url": "$u-x86_64.tar.gz" },
+      { "name": "GE-Proton11-4-x86_64-llvm.tar.gz", "browser_download_url": "$u-x86_64-llvm.tar.gz" } ] } ]
+JSON
+cp "$WORK/t14b/sources.nix.before" "$d/sources.nix"
+: >"$d/package.nix"
+: >"$d/.nixflag"
+STUB_CURL_FILE="$d/releases.json" run_update "$d"
+check "run succeeds" "0" "$RC"
+check "both variants are written" "2" "$(get "$d" variants)"
+check "the hyphenated variant is an attribute" "1" "$(grep -c '^    x86_64-llvm = {$' "$d/sources.nix")"
+jq '.[0].assets += [{name: "GE-Proton11-4-x86.64.tar.gz", browser_download_url: "https://example.invalid/odd"}]' "$d/releases.json" >"$d/odd.json"
+cp "$WORK/t14b/sources.nix.before" "$d/sources.nix"
+: >"$d/.nixflag"
+STUB_CURL_FILE="$d/odd.json" run_update "$d"
+check "a name that is no Nix attribute exits 1" "1" "$RC"
+check "as a config-error" "config-error" "$(get "$d" error_type)"
+check "and the log says which asset and why" "yes" "$(if grep -q "asset 'GE-Proton11-4-x86.64.tar.gz' gives the variant name 'x86.64', which cannot be a Nix attribute name" "$d/log"; then echo yes; else echo no; fi)"
+
 # A single-page fetch made a tracked namespace invisible when upstream pushes a
 # high-volume second namespace ahead of it: CachyOS/wine-cachyos carries ~370
 # rolling experimental-* tags before the newest *-wine build tag, so

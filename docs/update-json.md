@@ -104,6 +104,7 @@ For a prebuilt release that ships one asset per variant. It needs `github-releas
 - The updater lists the newest matching release's assets and reads each variant from `<assetPrefix><tag>-<variant><assetSuffix>`.
 - It writes each variant as `{ url, hash }` between `# std:variants-begin` and `# std:variants-end`, with the URL it fetched.
 - A newly published variant is picked up with no config change.
+- A variant's name becomes a Nix attribute name, so it holds letters, digits, `_` and `-`. An asset that matches and gives any other name fails the run as `config-error`; no matching asset is passed over.
 - Pins outside the markers are never rewritten.
 
 ## `majorPattern`
