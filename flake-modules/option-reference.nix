@@ -118,25 +118,7 @@ in
       documented =
         module:
         lib.sort (a: b: lib.compareLists lib.compare (switchesFirst a) (switchesFirst b) < 0) (
-          described module
-        );
-
-      described =
-        module:
-        lib.filter (option: option.visible != false && !option.internal) (
-          lib.optionAttrSetToDocList (
-            builtins.removeAttrs
-              (lib.evalModules {
-                modules = [
-                  module
-                  {
-                    _module.check = false;
-                    _module.args.pkgs = pkgs;
-                  }
-                ];
-              }).options
-              [ "_module" ]
-          )
+          (import ./module-options.nix).described { inherit lib pkgs module; }
         );
 
       sections = lib.mapAttrs (_: documented) modules;

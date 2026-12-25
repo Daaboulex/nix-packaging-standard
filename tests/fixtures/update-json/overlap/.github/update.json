@@ -1,0 +1,8 @@
+{
+  "package": "demo",
+  "upstream": { "type": "none" },
+  "alsoInNixpkgs": {
+    "hello": "This build has a patch nixpkgs does not take.",
+    "figlet": "A package this repo no longer has."
+  }
+}

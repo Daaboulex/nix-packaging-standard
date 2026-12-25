@@ -189,6 +189,15 @@
         }
       ]
     },
+    "alsoInNixpkgs": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "What this repo adds to each package nixpkgs carries under the same name: { \"<name>\": \"<one line>\" }, where <name> is the package's attribute or pname. std-nixpkgs-overlap refuses a package both have without a line here, so the day nixpkgs takes a package up is noticed at the next lock refresh. A repo with nothing left to add is put to rest instead."
+    },
     "packageFile": {
       "type": [
         "string",

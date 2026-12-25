@@ -197,6 +197,28 @@
                   };
                 };
               };
+              packagesOn =
+                fixture:
+                (baseOnWith fixture [ system ] {
+                  perSystem.packages = {
+                    default = pkgs.hello;
+                    greeter = pkgs.hello;
+                    made-here = pkgs.writeText "made-here" "";
+                  };
+                }).${system}.std-nixpkgs-overlap;
+              moduleOptions = ./tests/fixtures/module-options;
+              optionsOffIn =
+                source: extra:
+                (baseOnWith source [ system ] { perSystem = extra; }).${system}.std-module-options.off;
+              optionsOff = optionsOffIn moduleOptions;
+              demoCheck =
+                demo:
+                (import ./lib.nix).nixosModuleCheck {
+                  inherit (inputs) nixpkgs;
+                  inherit system;
+                  module = moduleOptions + "/module.nix";
+                  config = { inherit demo; };
+                };
               commitMessageApp =
                 extra:
                 (flakeOn ./tests/fixtures/consumer-current [ system ] extra)
@@ -287,6 +309,60 @@
                     "std-secretspec"
                   ]
                 ) [ ])
+                (expect "a package nixpkgs has too is named by its own name, once"
+                  (packagesOn ./tests/fixtures/consumer-current).unstated
+                  [ "hello" ]
+                )
+                (expect "and no more once the repo says what it adds"
+                  (packagesOn ./tests/fixtures/update-json/overlap).unstated
+                  [ ]
+                )
+                (expect "a reason for a package the repo does not have is named"
+                  (packagesOn ./tests/fixtures/update-json/overlap).unknown
+                  [ "figlet" ]
+                )
+                (expect
+                  "an option that stays off in every module check is named, whichever check turns the others on"
+                  (optionsOff {
+                    checks.first = demoCheck { enable = true; };
+                    checks.second = demoCheck { greeting = "hello"; };
+                  })
+                  [ "demo.settings.extra" ]
+                )
+                (expect "an option another flake's module declares is not asked for" (optionsOffIn
+                  ./tests/fixtures/consumer-current
+                  { checks.first = demoCheck { enable = true; }; }
+                ) [ ])
+                (expect "a module checked on one system counts on the others" (lib.mapAttrs
+                  (_: checks: checks.std-module-options.off)
+                  (
+                    baseOnWith moduleOptions (import ./systems.nix) {
+                      perSystem =
+                        { system, ... }:
+                        {
+                          std.option-reference.Demo = moduleOptions + "/module.nix";
+                          checks = lib.optionalAttrs (system == "x86_64-linux") {
+                            first = demoCheck {
+                              enable = true;
+                              greeting = "hello";
+                              settings.extra = [ "one" ];
+                            };
+                          };
+                        };
+                    }
+                  )
+                ) (lib.genAttrs (import ./systems.nix) (_: [ ])))
+                (expect "a module that is documented and never checked has every option off by default named"
+                  (optionsOff { std.option-reference.Demo = moduleOptions + "/module.nix"; })
+                  [
+                    "demo.enable"
+                    "demo.greeting"
+                    "demo.level"
+                    "demo.people"
+                    "demo.settings"
+                    "demo.settings.extra"
+                  ]
+                )
                 (expect "a consumer that switches no detection on gets none" (current ? std-detect-shell) false)
                 (expect "a consumer that names no module gets no option reference check" (
                   current ? std-option-reference

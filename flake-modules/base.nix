@@ -35,6 +35,12 @@ let
     };
   buildsNothing = lib.subtractLists config.systems (import ../systems.nix);
   standard = import ./standard-checks.nix lib;
+  moduleChecks = lib.concatMap (
+    system:
+    withSystem system (
+      { config, ... }: lib.attrValues (builtins.removeAttrs config.checks [ "std-module-options" ])
+    )
+  ) config.systems;
 in
 {
   imports = [
@@ -55,6 +61,7 @@ in
     {
       config,
       pkgs,
+      system,
       ...
     }:
     let
@@ -96,6 +103,15 @@ in
         else
           "${dst} is a retired copy: the workflows run the standard's own script at the commit that defines them, so this file is never read; delete it";
       retiredPresent = builtins.filter (dst: builtins.pathExists (src + "/${dst}")) retired;
+
+      refusing =
+        name: passthru: errors:
+        pkgs.runCommand name { inherit passthru; } (
+          if errors == [ ] then
+            ''touch "$out"''
+          else
+            lib.concatMapStringsSep "\n" (e: "echo ${lib.escapeShellArg "::error::${e}"}") errors + "\nexit 1\n"
+        );
 
       ruleHeads = {
         "AGENTS.md" = ../heads/AGENTS.md;
@@ -214,25 +230,11 @@ in
                 + "\ntouch \"$out\"\n"
               );
 
-          std-no-retired-copies =
-            pkgs.runCommand "std-no-retired-copies" { passthru.present = retiredPresent; }
-              (
-                if retiredPresent == [ ] then
-                  ''touch "$out"''
-                else
-                  lib.concatMapStringsSep "\n" (
-                    dst: "echo ${lib.escapeShellArg "::error::${retiredReason dst}"}"
-                  ) retiredPresent
-                  + "\nexit 1\n"
-              );
-
-          std-rule-files = pkgs.runCommand "std-rule-files" { passthru.found = ruleFiles; } (
-            if ruleFileErrors == [ ] then
-              ''touch "$out"''
-            else
-              lib.concatMapStringsSep "\n" (e: "echo ${lib.escapeShellArg "::error::${e}"}") ruleFileErrors
-              + "\nexit 1\n"
+          std-no-retired-copies = refusing "std-no-retired-copies" { present = retiredPresent; } (
+            map retiredReason retiredPresent
           );
+
+          std-rule-files = refusing "std-rule-files" { found = ruleFiles; } ruleFileErrors;
 
           std-follows-release =
             pkgs.runCommand "std-follows-release" { passthru.declared = declaredStdUrl; }
@@ -345,14 +347,59 @@ in
                   ) (p.meta.maintainers or [ ])
                 ) config.packages
               );
-              errors = lib.filter (e: e != null) malformed;
             in
-            pkgs.runCommand "std-meta-maintainers" { } (
-              if errors == [ ] then
-                ''touch "$out"''
-              else
-                lib.concatMapStringsSep "\n" (e: "echo ${lib.escapeShellArg ("::error::" + e)}") errors
-                + "\nexit 1\n"
+            refusing "std-meta-maintainers" { } (lib.filter (e: e != null) malformed);
+
+          std-nixpkgs-overlap =
+            let
+              stock = inputs.nixpkgs.legacyPackages.${system};
+              names = lib.unique (
+                lib.concatLists (
+                  lib.mapAttrsToList (
+                    attribute: p: lib.optional (attribute != "default") attribute ++ [ (lib.getName p) ]
+                  ) config.packages
+                )
+              );
+              inNixpkgs = name: stock ? ${name} && (builtins.tryEval (lib.isDerivation stock.${name})).value;
+              stated = lib.attrNames (updateJson.alsoInNixpkgs or { });
+              unstated = lib.filter inNixpkgs (lib.subtractLists stated names);
+              unknown = lib.subtractLists names stated;
+            in
+            refusing "std-nixpkgs-overlap" { inherit unstated unknown; } (
+              map (
+                name:
+                "nixpkgs packages ${name} too: say under alsoInNixpkgs in .github/update.json what this repo adds to it, or put the repo to rest"
+              ) unstated
+              ++ map (
+                name:
+                "alsoInNixpkgs in .github/update.json names ${name}, which is no package of this repo: delete the line"
+              ) unknown
+            );
+
+          std-module-options =
+            let
+              inherit (import ./module-options.nix) settable;
+              own = lib.filter (
+                option: lib.all (lib.hasPrefix (toString src + "/")) (map toString option.declarations)
+              );
+              checked = own (lib.concatMap (check: check.moduleOptions or [ ]) moduleChecks);
+              documented = lib.concatMap (
+                module:
+                own (settable {
+                  inherit lib pkgs module;
+                  config = { };
+                })
+              ) (lib.attrValues config.std.option-reference);
+              names = options: lib.unique (map (option: option.name) options);
+              off = lib.subtractLists (names (lib.filter (option: !option.off) checked)) (
+                names (checked ++ documented)
+              );
+            in
+            refusing "std-module-options" { inherit off; } (
+              map (
+                name:
+                "${name} is off in every module check, so nothing evaluates what it does: set it in the config of a nixosModuleCheck or homeModuleCheck"
+              ) off
             );
 
           std-no-fail-open =

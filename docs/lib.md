@@ -17,9 +17,14 @@ checks.module-eval-nixos = inputs.std.lib.nixosModuleCheck {
   inherit system;
   overlays = [ self.overlays.default ];
   module = ./module.nix;
-  config.programs.foo.enable = true;
+  config.programs.foo = {
+    enable = true;
+    greeting = "hello";
+  };
 };
 ```
+
+Set every option that is off by default in one of these checks or another: `std-module-options` names each one that stays unset, `null`, `false` or empty in all of them.
 
 ## Checks for a package
 

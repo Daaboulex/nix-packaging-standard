@@ -27,6 +27,7 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 | `dormant` | | The reason the repo is at rest. See [resting a repo](fleet/rest.md). |
 | `generated` | | What the repo's tools must create outside `.devshell/`, as `.gitignore` patterns. See [dev state](dev-state.md#what-a-tool-must-create-elsewhere). |
 | `upstream` | | Where new versions come from. See below. |
+| `alsoInNixpkgs` | | What the repo adds to each package nixpkgs has under the same name, one line per name. |
 | `packageFile` | `package.nix` | The file `nix build .#default` centers on. `null` for a repo that builds nothing. |
 | `versionFile` | `packageFile` | The file that holds the version literal. For a commit-tracked package prefer `version.json`. |
 | `versionAttr` | `version` | The attribute to match, as `version = "x"` or as a default argument `<attr> ? "x"`. |

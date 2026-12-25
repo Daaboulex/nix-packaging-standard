@@ -8,6 +8,9 @@
 # instantiated drvPath via `builtins.seq` (so options + assertions evaluate and
 # throw on failure) but stores only a context-free string — it never depends on
 # or realizes the closure, so the check is eval-only and cheap, even in CI.
+let
+  moduleOptions = import ./flake-modules/module-options.nix;
+in
 rec {
   releaseUrl = "github:Daaboulex/nix-packaging-standard/release";
 
@@ -40,6 +43,11 @@ rec {
     in
     pkgs.runCommand "module-eval" {
       ok = builtins.seq sys.config.system.build.toplevel.drvPath "instantiated";
+      passthru.moduleOptions = moduleOptions.settable {
+        inherit (nixpkgs) lib;
+        inherit (sys) config;
+        inherit pkgs module;
+      };
     } ''echo "$ok" > "$out"'';
 
   homeModuleCheck =
@@ -71,6 +79,11 @@ rec {
     in
     pkgs.runCommand "module-eval" {
       ok = builtins.seq hm.activationPackage.drvPath "instantiated";
+      passthru.moduleOptions = moduleOptions.settable {
+        inherit (nixpkgs) lib;
+        inherit (hm) config;
+        inherit pkgs module;
+      };
     } ''echo "$ok" > "$out"'';
 
   assertionRefusalCheck =
