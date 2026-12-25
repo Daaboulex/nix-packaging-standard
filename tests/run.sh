@@ -5495,6 +5495,15 @@ hooked declared-and-more
 check "beside a declared name, a file the repo does not declare still fails the proof, which names that file alone" "1 1 0" \
   "$? $(grep -cx 'left-by-a-hook\.txt' "$d/declared-and-more.log") $(grep -cx 'made/' "$d/declared-and-more.log")"
 rm "$d/litter" "$d/declared"
+git init -q --bare "$d/remote.git"
+git -C "$d/repo" remote add origin "$d/remote.git"
+git -C "$d/repo" worktree add -q -b side "$d/side" 2>"$d/setup.log"
+printf '#!/usr/bin/env bash\nexec "%s"\n' "$proof" >"$d/repo/.git/hooks/pre-push"
+chmod +x "$d/repo/.git/hooks/pre-push"
+cp "$d/repo/.git/config" "$d/config-before"
+(cd "$d/side" && PATH="$d/bin:$PATH" git push -q origin side) >"$d/side.log" 2>&1
+check "a push from a linked worktree, whose hooks git points at the real repository, passes" "0 side" "$? $(git -C "$d/remote.git" branch --format='%(refname:short)')"
+check "and it leaves the settings of that repository as they were" "" "$(diff "$d/config-before" "$d/repo/.git/config")"
 printf '{"package":"f","upstream":{"type":"none"},"generated":"made/"}\n' >"$d/repo/.github/update.json"
 git -C "$d/repo" -c user.name=t -c user.email=t@localhost commit -q -m 'no list' .github/update.json
 hooked no-list

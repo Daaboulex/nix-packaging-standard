@@ -8,6 +8,10 @@ pkgs.writeShellApplication {
     pkgs.jq
   ];
   text = ''
+    # why: git names the real repository in the environment of a linked worktree's hooks, and git init in the probe would rewrite that one's settings
+    while IFS= read -r name; do
+      unset "$name"
+    done < <(git rev-parse --local-env-vars)
     root=$(git rev-parse --show-toplevel)
     mkdir -p "$root/.devshell"
     probe=$(mktemp -d "$root/.devshell/home-proof.XXXXXX")
