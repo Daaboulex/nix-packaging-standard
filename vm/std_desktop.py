@@ -32,6 +32,7 @@ class Desktop:
         self.machine = machine
         self.user = user
         self.uid = uid
+        self.starts = 0
 
     def ready(self) -> None:
         """Wait until the user is logged in and the desktop answers."""
@@ -57,14 +58,16 @@ class Desktop:
 
     def _unit(self, options: str, command: str) -> str:
         return self._in_session(
-            f"systemd-run --user --quiet --collect --setenv=PATH {options} -- sh -c {shlex.quote(command)}"
+            f"systemd-run --user --quiet --setenv=PATH {options} -- sh -c {shlex.quote(command)}"
         )
 
     def _ask(self, command: str) -> tuple[str, str]:
         """The status a command in the session ends with, and what it prints."""
         # why: systemd-run calls a failed unit a success once the failed units are reset, as a starting desktop does
         said = self.machine.execute(
-            self._unit("--wait --pipe", f"({command}\n); printf '\\n%s\\n' $?")
+            self._unit(
+                "--collect --wait --pipe", f"({command}\n); printf '\\n%s\\n' $?"
+            )
         )[1]
         output, _, status = said.removesuffix("\n").rpartition("\n")
         return status, output
@@ -79,9 +82,26 @@ class Desktop:
 
     def start(self, command: str) -> None:
         """Start a program in the session and leave it running, also when it goes on in another process. Its output goes to the journal."""
+        self.starts += 1
         self.machine.succeed(
-            self._unit("--property=ExitType=cgroup", f"exec {command}")
+            self._unit(
+                f"--unit={self._last_start()} --property=ExitType=cgroup",
+                f"exec {command}",
+            )
         )
+
+    def _last_start(self) -> str:
+        return f"std-started-{self.starts}"
+
+    def _start_failed(self) -> str:
+        """What the program that was started last said, when it has failed."""
+        unit = self._last_start()
+        if self._ask(f"systemctl --user --quiet is-failed {unit}")[0] != "0":
+            return ""
+        said = self.machine.succeed(
+            f"journalctl --sync && journalctl --output=cat --lines=20 _SYSTEMD_USER_UNIT={unit}.service"
+        )
+        return f"and the program that was started has failed. It said:\n{said}"
 
     def _json(self, command: str) -> Any:
         return json.loads(self.run(command))
@@ -95,21 +115,28 @@ class Desktop:
         ]
 
     def _until(
-        self, look: Callable[[], Found], missing: Callable[[], str], timeout: float
+        self,
+        look: Callable[[], Found],
+        missing: Callable[[], str],
+        timeout: float,
+        hopeless: Callable[[], str] = lambda: "",
     ) -> Found:
         limit = time.monotonic() + timeout
         while not (found := look()):
+            if reason := hopeless():
+                raise AssertionError(f"{missing()} {reason}")
             if time.monotonic() > limit:
                 raise AssertionError(f"{missing()} after {timeout:g} seconds")
             time.sleep(1)
         return found
 
     def wait_for_window(self, app: str, timeout: float = 120) -> Window:
-        """Wait until a window of the app is open and has a size, and return it."""
+        """Wait until a window of the app is open and has a size, and return it. A started program that fails ends the wait."""
         return self._until(
             lambda: [window for window in self.matching(app) if all(window.frame[2:])],
             lambda: f"no window of {app}, the open ones are {self.windows()},",
             timeout,
+            self._start_failed,
         )[0]
 
     def wait_until_closed(self, app: str, timeout: float = 60) -> None:
@@ -129,11 +156,12 @@ class Desktop:
         )
 
     def wait_for_tray_item(self, item: str, timeout: float = 60) -> None:
-        """Wait until the item with this id is in the desktop's tray."""
+        """Wait until the item with this id is in the desktop's tray. A started program that fails ends the wait."""
         self._until(
             lambda: item in self.tray(),
             lambda: f"no tray item {item}, the tray has {self.tray()},",
             timeout,
+            self._start_failed,
         )
 
     def active(self) -> Window | None:

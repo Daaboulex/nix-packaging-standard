@@ -83,7 +83,7 @@ perSystem.std.vm.window = {
 |---|---|
 | `desktop.start(command)` | Starts a program in the session and leaves it running. |
 | `desktop.run(command)` | Runs a command in the session and returns what it prints. |
-| `desktop.wait_for_window(app)` | Waits for a window whose app id or class matches and that has a size, and returns it: `app`, `title`, `active`, `frame` as left, top, width and height. |
+| `desktop.wait_for_window(app)` | Waits for a window whose app id or class matches and that has a size, and returns it: `app`, `title`, `active`, `frame` as left, top, width and height. When the program that was started fails, the wait ends and shows what it said. |
 | `desktop.activate(app)`, `desktop.wait_until_active(app)` | Asks for the focus, waits until the window has it. |
 | `desktop.close(app)`, `desktop.wait_until_closed(app)` | Closes the window, waits until it is gone. |
 | `desktop.windows()`, `desktop.matching(app)`, `desktop.active()` | Every window, those of one app, the one with the focus. |

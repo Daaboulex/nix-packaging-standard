@@ -188,6 +188,15 @@ in
           else:
               raise AssertionError("a window was found though none is open")
 
+      with subtest("a started program that fails ends the wait, which shows what it said"):
+          desktop.start("sh -c 'echo the probe gives up >&2; exit 3'")
+          try:
+              desktop.wait_for_window("std probe", timeout=60)
+          except AssertionError as error:
+              assert "the probe gives up" in str(error), error
+          else:
+              raise AssertionError("a window was found though the program failed")
+
       with subtest("a started program shows its window"):
           desktop.start("std-probe")
           window = desktop.wait_for_window("std probe")
