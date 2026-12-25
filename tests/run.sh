@@ -5789,27 +5789,29 @@ check "the Maintenance gate job fetches the one file it reads" "1" \
 check "the schema holds dormant to a reason" "string 1" "$(jq -r '.properties.dormant | "\(.type) \(.minLength)"' "$standard_root/update.schema.json")"
 check "a config pattern with the field is among those CI holds to the schema" "kept for reference" "$(jq -r '.dormant' "$standard_root/tests/configs/dormant.json" 2>&1)"
 
-echo "Test 110: guiStartsBare passes a program that shows a window in a bare session and stays up, and fails one that shows none or exits"
+echo "Test 110: guiStartsBare passes a program that shows a window in a bare session and stays up, however long the window takes, and fails one that shows none or exits"
 d="$WORK/t110"
 mkdir -p "$d"
 pinned_nixpkgs=$(nix eval --impure --raw --expr "(builtins.getFlake \"$standard_root\").inputs.nixpkgs.outPath")
 started_bare() {
-  printf 'let pkgs = import (/. + "%s") { system = builtins.currentSystem; }; flower = pkgs.weston + "/bin/weston-flower"; in (import (/. + "%s/lib.nix")).guiStartsBare { inherit pkgs; app = pkgs.weston; seconds = 5; program = %s; }' \
-    "$pinned_nixpkgs" "$standard_root" "$1"
+  printf 'let pkgs = import (/. + "%s") { system = builtins.currentSystem; }; flower = pkgs.weston + "/bin/weston-flower"; in (import (/. + "%s/lib.nix")).guiStartsBare { inherit pkgs; app = pkgs.weston; seconds = 5; windowSeconds = %s; program = %s; }' \
+    "$pinned_nixpkgs" "$standard_root" "${2:-60}" "$1"
 }
 nix build --no-link --impure --expr "$(started_bare 'flower')" >"$d/shows.log" 2>&1
 check "a program that shows a window and is still running at the end passes, in the Nix sandbox" "0" "$?"
+nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "slow" ("sleep 8; exec " + flower)')" >"$d/slow.log" 2>&1
+check "a program whose window takes longer than it then has to stay up passes" "0" "$?"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "by-session-type" ("printenv XDG_SESSION_TYPE | grep -x wayland && exec " + flower)')" >"$d/session-type.log" 2>&1
 check "a program that picks Wayland by the session type a login sets finds it" "0" "$?"
-nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "idle" "exec sleep 600"')" >"$d/idle.log" 2>&1
+nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "idle" "exec sleep 600"' 5)" >"$d/idle.log" 2>&1
 check "a program that keeps running and shows no window fails, and the failure says so" "1 1" \
   "$? $(grep -c 'FAIL: weston-.* kept running for 5 seconds and the compositor never showed a top-level window of it' "$d/idle.log")"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.coreutils + "/bin/false"')" >"$d/exits.log" 2>&1
 check "a program that exits before it shows a window fails with its status" "1 1" \
-  "$? $(grep -c 'FAIL: weston-.* exited with 1 within 5 seconds and showed no window' "$d/exits.log")"
+  "$? $(grep -c 'FAIL: weston-.* exited with 1 and showed no window' "$d/exits.log")"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "shows-then-exits" ("timeout 2 " + flower + "; exit 3")')" >"$d/crash.log" 2>&1
 check "a program that shows a window and then exits fails with its status" "1 1" \
-  "$? $(grep -c 'FAIL: weston-.* showed a window and then exited with 3 within 5 seconds' "$d/crash.log")"
+  "$? $(grep -c 'FAIL: weston-.* showed a window and then exited with 3, in' "$d/crash.log")"
 check "the standard builds the helper as a check of its own, so CI runs it in the sandbox on every system it builds" "1" \
   "$(grep -c '^ *checks.gui-starts-bare = (import ./lib.nix).guiStartsBare {$' "$standard_root/flake.nix")"
 echo "Test 111: a repo that opts into SecretSpec has its manifest loaded by the tool, every name it reads held to it, and its encrypted file left alone"

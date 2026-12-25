@@ -225,11 +225,12 @@ rec {
       app,
       program ? pkgs.lib.getExe app,
       seconds ? 20,
+      windowSeconds ? 120,
     }:
     inBareSession {
       inherit pkgs;
       name = "gui-starts-bare-${app.name}";
-      script = "bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString seconds} ${program}";
+      script = "bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString windowSeconds} ${toString seconds} ${program}";
     };
 
   # requirements.txt coverage gate for env+source python apps: an app shipped

@@ -54,7 +54,7 @@ checks.apply-commands-parse = inputs.std.lib.commandsParse {
 | `pristineBinaryCheck { pkgs, package, binaryPath, name? }` | A [prebuilt binary that reads its own file](packaging/prebuilt-binaries.md) | The installed binary is byte-identical to `package.src`. |
 | `pythonSitePackagesCheck { pkgs, drv, package, name? }` | A [first-party Python app](packaging/python.md) | The built output ships one top-level import package and its dist-info. |
 | `requirementsCoveredCheck { pkgs, env, src, file?, ignore? }` | A [Python env plus upstream source](packaging/python.md) | Every requirement in the source's requirements file is a distribution in the built env. |
-| `guiStartsBare { pkgs, app, program?, seconds? }` | A package whose program opens a window | The program shows a top-level window in a [bare session](#a-gui-in-a-bare-session) and is still running after `seconds`. |
+| `guiStartsBare { pkgs, app, program?, seconds?, windowSeconds? }` | A package whose program opens a window | The program shows a top-level window in a [bare session](#a-gui-in-a-bare-session) and still runs `seconds` later. |
 | `inBareSession { pkgs, name, script, nativeBuildInputs? }` | A program that has to do its work in a session | `script` succeeds in that same bare session. |
 | `sourceContainsPatch { pkgs, src, patch }` | The heal predicate of a [temporary patch](packaging/temporary-fixes.md) | It builds only when the patch applies in reverse, which means the source already carries the change. It never builds the package. |
 
@@ -79,12 +79,13 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 
 | Outcome | Verdict |
 |---|---|
-| The compositor shows a top-level window of the program, and it still runs after `seconds` | Pass |
-| The program still runs and no window was shown | Fail |
-| The program exits within `seconds`, with or without a window | Fail, with its exit status and its output |
+| The compositor shows a top-level window of the program, and it still runs `seconds` later | Pass |
+| The program runs for `windowSeconds` and shows no window | Fail |
+| The program exits, with or without a window | Fail, with its exit status and its output |
 
 - `program` names the window's program where it is not `meta.mainProgram`. The default is `lib.getExe app`.
-- `seconds` is how long the program must stay up. The default is 20.
+- `seconds` is how long the program must stay up once its window is there. The default is 20.
+- `windowSeconds` is how long the window may take, 120 by default. The check goes on as soon as the window shows, so only a program without one waits that long, and a loaded machine does not fail a program that is slow to start.
 - The window is read from the compositor, not from the program's output, so the check needs no knowledge of the app.
 - `verify` in `update.json` runs the binary with its arguments, for most GUI programs a command-line path, or asserts that a file exists. It never opens the window.
 
