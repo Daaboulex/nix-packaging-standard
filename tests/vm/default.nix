@@ -172,6 +172,8 @@ in
 
   session = {
     desktops = [
+      "cinnamon"
+      "cosmic"
       "gnome"
       "plasma"
       "sway"
@@ -202,16 +204,21 @@ in
           window = desktop.wait_for_window("std probe")
           assert window.title == "Std probe", window
 
-      with subtest("the window takes the focus when it is asked to"):
-          desktop.activate("std probe")
-          desktop.wait_until_active("std probe")
+      can_steer = not isinstance(desktop, std_desktop.Cosmic)
+      if can_steer:
+          with subtest("the window takes the focus when it is asked to"):
+              desktop.activate("std probe")
+              desktop.wait_until_active("std probe")
 
       if not isinstance(desktop, std_desktop.Gnome):
           with subtest("its item is in the tray"):
               desktop.wait_for_tray_item("std-probe-item")
 
       with subtest("the window is gone once it is closed"):
-          desktop.close("std probe")
+          if can_steer:
+              desktop.close("std probe")
+          else:
+              desktop.stop()
           desktop.wait_until_closed("std probe")
 
       with subtest("a program whose launcher exits keeps running"):

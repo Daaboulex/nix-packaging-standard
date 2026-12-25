@@ -69,7 +69,7 @@ The machine has 2 GB of memory. An app that needs more sets `nodes.machine.virtu
 
 ```nix
 perSystem.std.vm.window = {
-  desktops = [ "gnome" "plasma" "sway" "xfce" ];
+  desktops = [ "cinnamon" "cosmic" "gnome" "plasma" "sway" "xfce" ];
   nodes.machine.environment.systemPackages = [ self'.packages.default ];
   testScript = ''
     desktop.start("foo")
@@ -82,12 +82,14 @@ perSystem.std.vm.window = {
 
 | In the script | Does |
 |---|---|
-| `desktop.start(command)` | Starts a program in the session and leaves it running. |
+| `desktop.start(command)`, `desktop.stop()` | Starts a program in the session and leaves it running, ends the one started last. |
 | `desktop.run(command)` | Runs a command in the session and returns what it prints. |
 | `desktop.wait_for_window(app)` | Waits for a window whose app id or class matches and that has a size, and returns it: `app`, `title`, `active`, `frame` as left, top, width and height. When the program that was started fails, the wait ends and shows what it said. |
 | `desktop.activate(app)`, `desktop.wait_until_active(app)` | Asks for the focus, waits until the window has it. |
 | `desktop.close(app)`, `desktop.wait_until_closed(app)` | Closes the window, waits until it is gone. |
 | `desktop.windows()`, `desktop.matching(app)`, `desktop.active()` | Every window, those of one app, the one with the focus. |
 | `desktop.tray()`, `desktop.wait_for_tray_item(id)` | The ids of the tray's items, waits for one. GNOME has a tray only with an extension. |
+
+COSMIC tells other programs which windows are open and nothing more. There `active` is never true, `frame` is all zero, and asking for the focus or closing a window ends the test with that reason.
 
 A desktop is added in `flake-modules/vm.nix` and `vm/std_desktop.py`: the name of nixpkgs' test of it, the tool that lists its windows, and the standard's own test on it.

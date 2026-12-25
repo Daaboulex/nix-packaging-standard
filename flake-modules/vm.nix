@@ -9,7 +9,31 @@
 let
   inherit (lib) mkOption types;
 
+  x11Tools = pkgs: [
+    pkgs.wmctrl
+    pkgs.xdotool
+  ];
+
   desktops = {
+    cinnamon = {
+      nixpkgsTest = "cinnamon";
+      tools = x11Tools;
+      machine.services.displayManager.autoLogin = {
+        enable = true;
+        user = "alice";
+      };
+    };
+    cosmic = {
+      nixpkgsTest = "cosmic-autologin";
+      tools = pkgs: [ pkgs.lswt ];
+      machine =
+        { pkgs, ... }:
+        {
+          environment.cosmic.excludePackages = [ pkgs.cosmic-initial-setup ];
+          # why: nixpkgs' test starts its own round of programs at the login
+          systemd.user.units."app-cosmicTest@autostart.service".enable = false;
+        };
+    };
     gnome = {
       nixpkgsTest = "gnome";
       tools = _: [ ];
@@ -24,10 +48,7 @@ let
     };
     xfce = {
       nixpkgsTest = "xfce";
-      tools = pkgs: [
-        pkgs.wmctrl
-        pkgs.xdotool
-      ];
+      tools = x11Tools;
     };
   };
 
@@ -69,6 +90,7 @@ let
     by: name: cfg: desktop:
     let
       inherit (desktops.${desktop}) nixpkgsTest tools;
+      machine = desktops.${desktop}.machine or { };
     in
     cfg.pkgs.nixosTests.${nixpkgsTest}.extend {
       modules = [
@@ -78,6 +100,7 @@ let
         {
           name = lib.mkForce "${name}-${desktop}";
           nodes.machine = {
+            imports = [ machine ];
             environment.systemPackages = tools cfg.pkgs;
             # why: the 1 GB a NixOS test machine has by default is all that Plasma alone takes, and a full one ends the test in a kernel panic
             virtualisation.memorySize = lib.mkDefault 2048;

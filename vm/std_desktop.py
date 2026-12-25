@@ -27,6 +27,11 @@ class Desktop:
     """The session of the logged-in user, asked the same way on every desktop."""
 
     ANSWERS: str
+    TRAY_ANSWERS = (
+        "busctl --user get-property org.kde.StatusNotifierWatcher"
+        " /StatusNotifierWatcher org.kde.StatusNotifierWatcher"
+        " IsStatusNotifierHostRegistered | grep -F 'b true'"
+    )
 
     def __init__(self, machine: QemuMachine, user: str, uid: int):
         self.machine = machine
@@ -90,6 +95,10 @@ class Desktop:
             )
         )
 
+    def stop(self) -> None:
+        """End the program that was started last, with every process it left."""
+        self.run(f"systemctl --user stop {self._last_start()}")
+
     def _last_start(self) -> str:
         return f"std-started-{self.starts}"
 
@@ -130,10 +139,13 @@ class Desktop:
             time.sleep(1)
         return found
 
+    def _drawn(self, window: Window) -> bool:
+        return all(window.frame[2:])
+
     def wait_for_window(self, app: str, timeout: float = 120) -> Window:
         """Wait until a window of the app is open and has a size, and return it. A started program that fails ends the wait."""
         return self._until(
-            lambda: [window for window in self.matching(app) if all(window.frame[2:])],
+            lambda: [window for window in self.matching(app) if self._drawn(window)],
             lambda: f"no window of {app}, the open ones are {self.windows()},",
             timeout,
             self._start_failed,
@@ -228,11 +240,7 @@ class Gnome(Desktop):
 
 
 class Plasma(Desktop):
-    ANSWERS = (
-        "busctl --user get-property org.kde.StatusNotifierWatcher"
-        " /StatusNotifierWatcher org.kde.StatusNotifierWatcher"
-        " IsStatusNotifierHostRegistered | grep -F 'b true'"
-    )
+    ANSWERS = Desktop.TRAY_ANSWERS
 
     def _handles(self) -> list[str]:
         return self.run("kdotool search --class .").split()
@@ -306,9 +314,7 @@ class Sway(Desktop):
         self._each(app, "kill")
 
 
-class Xfce(Desktop):
-    ANSWERS = "wmctrl -lx | grep -F xfce4-panel"
-
+class X11(Desktop):
     def windows(self) -> list[Window]:
         front = self.run("xdotool getactivewindow 2>/dev/null || true").strip()
         found = []
@@ -337,7 +343,53 @@ class Xfce(Desktop):
             self.run(f"wmctrl -i -c {window.handle}")
 
 
+class Cinnamon(X11):
+    ANSWERS = (
+        "busctl --user --json=short call org.Cinnamon /org/Cinnamon org.Cinnamon"
+        " Eval s Main.runState | grep -F '[true,\"2\"]'"
+    )
+
+
+class Xfce(X11):
+    ANSWERS = "wmctrl -lx | grep -F xfce4-panel"
+
+
+class Cosmic(Desktop):
+    """COSMIC tells another program which windows are open, and lets only its own protocol know more or steer them."""
+
+    ANSWERS = Desktop.TRAY_ANSWERS
+
+    def windows(self) -> list[Window]:
+        return [
+            Window(
+                window["app-id"],
+                window["title"],
+                False,
+                (0, 0, 0, 0),
+                window["identifier"],
+            )
+            for window in self._json("lswt --json")["toplevels"]
+        ]
+
+    def _drawn(self, window: Window) -> bool:
+        return True
+
+    def active(self) -> Window | None:
+        raise NotImplementedError("COSMIC does not tell which window has the focus")
+
+    def wait_until_active(self, app: str, timeout: float = 60) -> None:
+        self.active()
+
+    def activate(self, app: str) -> None:
+        raise NotImplementedError("COSMIC lets no other program move the focus")
+
+    def close(self, app: str) -> None:
+        raise NotImplementedError("COSMIC lets no other program close a window")
+
+
 DESKTOPS: dict[str, type[Desktop]] = {
+    "cinnamon": Cinnamon,
+    "cosmic": Cosmic,
     "gnome": Gnome,
     "plasma": Plasma,
     "sway": Sway,

@@ -122,6 +122,8 @@
                 sandbox = false;
                 sandboxed-window-sway = true;
                 service = false;
+                session-cinnamon = true;
+                session-cosmic = true;
                 session-gnome = true;
                 session-plasma = true;
                 session-sway = true;
