@@ -1837,6 +1837,20 @@ PKG_REPOS_DIR="$d" bash "$STD/scripts/fleet-roll.sh" --build-on-ci --skip-build 
 check "--build-on-ci with --skip-build exits 2" "2" "$?"
 check "and says why" "yes" "$(grep -q 'build-on-ci still evaluates every system' "$d/out" && echo yes || echo no)"
 
+echo "Test 25c: fleet-roll refuses notes the commit hook would refuse, before it reaches a repo"
+d="$WORK/t25c"
+mkdir -p "$d/repos"
+printf 'A line of the notes that runs on well past the seventy-two characters a commit body may hold.\n' >"$d/long"
+printf 'Only the lock moves; no synced file changes.\n' >"$d/fine"
+PKG_REPOS_DIR="$d/repos" bash "$STD/scripts/fleet-roll.sh" --execute --notes "$d/long" >"$d/out" 2>&1
+check "notes with a line over 72 exit 2" "2" "$?"
+check "and the refusal carries the hook's own reason" "yes" "$(grep -q 'wrap the body at 72' "$d/out" && echo yes || echo no)"
+(
+  eval "$(sed -n '/^roll_message() {$/,/^}$/p' "$STD/scripts/fleet-roll.sh")"
+  NOTES="$d/fine" roll_message v1.2.3 'Test: the canonical build, run locally before this push' | bash "$STD/scripts/check-commit-message.sh" /dev/stdin
+) >"$d/fine.out" 2>&1
+check "wrapped notes make a message the hook accepts" "0" "$?"
+
 echo "Test 27: check-commit-message refuses each shape the standard names and accepts a conforming message"
 CHECKER="$STD/scripts/check-commit-message.sh"
 d="$WORK/t27"

@@ -6,11 +6,15 @@ It is needed after a release that changes what consumers carry. See [releasing](
 ```bash
 export PKG_REPOS_DIR=/path/to/repos
 scripts/fleet-roll.sh
-scripts/fleet-roll.sh --execute --notes notes.md
+scripts/fleet-roll.sh --execute --notes roll-notes.md
 ```
 
 Without `--execute` it is a dry run: each repo is bumped, synced and verified, then restored.
 `scripts/fleet-roll.sh --help` lists every option.
+
+The notes file is the body of the commit each repo gets, so it follows the [commit rules](../conventions.md#commit-messages).
+The roll checks it against the commit hook before it touches a repo.
+A release's notes are written for the tag and need not fit a commit.
 
 ## What a roll does to one repo
 

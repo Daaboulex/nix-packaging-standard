@@ -16,6 +16,7 @@ fleet-roll - adopt the standard's release branch head across every consumer repo
                  bumped, synced and verified, then restored to its clean state.
   --notes <file> the commit body, required by --execute. What the release
                  changes is the author's to state; the script will not invent it.
+                 It is checked against the commit hook before any repo is touched.
   --skip-build   skip the local canonical build. Refused with --execute, since
                  pushing unverified is the thing this exists to prevent.
   --build-on-ci  evaluate every declared system here and leave the build to
@@ -103,9 +104,19 @@ if [ "$EXECUTE" -eq 1 ] && [ "$SKIP_BUILD" -eq 1 ]; then
   echo "fleet-roll: --execute with --skip-build is refused; a push must be verified" >&2
   exit 2
 fi
+roll_message() {
+  printf 'chore(std): adopt nix-packaging-standard %s\n\n' "$1"
+  cat "$NOTES"
+  printf '\n%s\n' "$2"
+}
+
 if [ "$EXECUTE" -eq 1 ]; then
   if [ -z "$NOTES" ] || [ ! -f "$NOTES" ]; then
     echo "fleet-roll: --execute requires --notes <file> holding the commit body" >&2
+    exit 2
+  fi
+  if ! refusal=$(roll_message v0.0.0 'Test: the canonical build, run locally before this push' | bash "$STD/scripts/check-commit-message.sh" /dev/stdin); then
+    printf 'fleet-roll: the notes make a commit message every repo would refuse, so no repo is touched:\n%s\n' "$refusal" >&2
     exit 2
   fi
 fi
@@ -470,17 +481,14 @@ for repo in "${TARGETS[@]}"; do
       continue
     fi
     msg=$(mktemp -p "$LOGDIR")
-    {
-      printf 'chore(std): adopt nix-packaging-standard %s\n\n' "$TAG"
-      cat "$NOTES"
-      if [ "$FOREIGN" -eq 1 ] && [ "$BUILD_ON_CI" -eq 1 ]; then
-        printf '\nTest: nix flake check --no-build --all-systems without import from derivation, rolled with --build-on-ci; the build is CI'"'"'s on push\n'
-      elif [ "$FOREIGN" -eq 1 ]; then
-        printf '\nTest: nix flake check --no-build --all-systems without import from derivation, where no output of this flake builds; the build is CI'"'"'s on push\n'
-      else
-        printf '\nTest: the canonical build, run locally before this push\n'
-      fi
-    } >"$msg"
+    if [ "$FOREIGN" -eq 1 ] && [ "$BUILD_ON_CI" -eq 1 ]; then
+      tested="Test: nix flake check --no-build --all-systems without import from derivation, rolled with --build-on-ci; the build is CI's on push"
+    elif [ "$FOREIGN" -eq 1 ]; then
+      tested="Test: nix flake check --no-build --all-systems without import from derivation, where no output of this flake builds; the build is CI's on push"
+    else
+      tested='Test: the canonical build, run locally before this push'
+    fi
+    roll_message "$TAG" "$tested" >"$msg"
     if ! git -C "$dir" commit --quiet -a -F "$msg"; then
       rm -f "$msg"
       fail_repo "$repo" "commit failed"
