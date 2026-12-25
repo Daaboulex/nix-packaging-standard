@@ -26,7 +26,7 @@ Written to `$GITHUB_OUTPUT`, or to standard output without one.
 | `updated` | `true` when the tree was rewritten. |
 | `old_version`, `new_version` | The version before and after. |
 | `package_name`, `upstream_url` | For the commit and the issue. |
-| `error_type` | The failure class on exit 1: `config-error`, `version-read`, `version-write`, `no-matching-tag`, `hash-extraction`, `missing-deps`, `eval-error`, `build-error`, `verification-error`, `updater-error`, `upstream-rerelease-hash-mismatch`, or `remirror-needed` for a hand-mirrored repo. |
+| `error_type` | The failure class on exit 1: `config-error`, `version-read`, `version-write`, `no-matching-tag`, `upstream-moved`, `hash-extraction`, `missing-deps`, `eval-error`, `build-error`, `verification-error`, `updater-error`, `upstream-rerelease-hash-mismatch`, or `remirror-needed` for a hand-mirrored repo. |
 | `auto_added` | The Python requirements the run added. |
 | `pinned`, `variants` | The version a major rollover pinned, and the number of variants written. |
 

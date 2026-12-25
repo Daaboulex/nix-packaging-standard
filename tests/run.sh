@@ -48,6 +48,18 @@ if [ -n "${STUB_CURL_STATUS:-}" ]; then
 fi
 for a in "$@"; do
   case "$a" in
+  https://api.github.com/repos/*)
+    asked="${a#https://api.github.com/repos/}"
+    case "$asked" in
+    */*/*) ;;
+    */*)
+      printf '{"full_name":"%s"}\n' "${STUB_CURL_HOME:-$asked}"
+      exit 0
+      ;;
+    esac
+    ;;
+  esac
+  case "$a" in
   *raw.githubusercontent*)
     [ -n "${STUB_CURL_RAW_FILE:-}" ] && { cat "$STUB_CURL_RAW_FILE"; exit 0; }
     ;;
@@ -1181,6 +1193,19 @@ jq -nc '[{name: "experimental-tail"}]' >"$d/pages/page2.json"
 STUB_CURL_PAGE_DIR="$d/pages" run_update "$d"
 check "unmatchable filter exits 1" "1" "$RC"
 check "error_type no-matching-tag" "no-matching-tag" "$(get "$d" error_type)"
+
+echo "Test 15c: an upstream GitHub answers under another name fails the update as upstream-moved"
+d="$WORK/t15c"
+mkdir -p "$d/.github" "$d/pages"
+cp "$WORK/t15/.github/update.json" "$d/.github/update.json"
+printf 'tag = "cachyos-10.0-20260425-wine";\n' >"$d/package.nix"
+cp "$WORK/t15/pages/"page*.json "$d/pages/"
+STUB_CURL_HOME="new-home/r" STUB_CURL_PAGE_DIR="$d/pages" run_update "$d"
+check "a moved upstream exits 1" "1" "$RC"
+check "error_type upstream-moved" "upstream-moved" "$(get "$d" error_type)"
+check "the log names where it answers now" "yes" "$(if grep -q 'new-home/r' "$d/log"; then echo yes; else echo no; fi)"
+STUB_CURL_HOME="O/R" STUB_CURL_PAGE_DIR="$d/pages" run_update "$d"
+check "the same name in another case is not a move" "0" "$RC"
 
 # ---- Test 16: standard case delegates to the nix-update shim ---------------
 # A plain repo (declared hashes, literal scheme, no tagFilter / variantAssets /

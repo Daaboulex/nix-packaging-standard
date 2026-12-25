@@ -570,11 +570,29 @@ fetch_paged_match() {
   return 1
 }
 
+# why: GitHub redirects a renamed or transferred repository, so a moved upstream keeps answering under its old name until someone else takes that name
+require_upstream_home() {
+  local asked="$1/$2" home
+  home=$(fetch_latest "github_api 'https://api.github.com/repos/$asked'") || {
+    warn "Failed to look up $asked"
+    output "updated" "false"
+    exit 2
+  }
+  home=$(echo "$home" | jq -r '.full_name // empty')
+  if [ "${home,,}" != "${asked,,}" ]; then
+    err "Upstream $asked has moved: GitHub answers it as '$home'. Set upstream.owner and upstream.repo in .github/update.json, and the same owner and repo where the package fetches its source"
+    output "updated" "false"
+    output "error_type" "upstream-moved"
+    exit 1
+  fi
+}
+
 FULL_REV=""
 case "$UPSTREAM_TYPE" in
 github-release)
   OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
   REPO=$(echo "$CONFIG" | jq -r '.upstream.repo')
+  require_upstream_home "$OWNER" "$REPO"
   # Pull the release list (newest first) and pick the newest published,
   # non-draft, non-prerelease tag whose name matches tagFilter. Filtering the
   # list — not trusting /releases/latest — is what lets a repo ignore a foreign
@@ -604,6 +622,7 @@ github-release)
 github-tag)
   OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
   REPO=$(echo "$CONFIG" | jq -r '.upstream.repo')
+  require_upstream_home "$OWNER" "$REPO"
   RC=0
   # shellcheck disable=SC2016  # $f is a jq variable (--arg f), not a shell one
   fetch_paged_match \
@@ -628,6 +647,7 @@ github-tag)
 github-commit)
   OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
   REPO=$(echo "$CONFIG" | jq -r '.upstream.repo')
+  require_upstream_home "$OWNER" "$REPO"
   BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
   LATEST_COMMIT=$(fetch_latest "github_api 'https://api.github.com/repos/$OWNER/$REPO/commits/$BRANCH' | jq -r '.sha'") || {
     warn "Failed to fetch commits from $OWNER/$REPO"

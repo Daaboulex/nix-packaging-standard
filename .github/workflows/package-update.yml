@@ -388,6 +388,7 @@ jobs:
           case "$error_type" in
           remirror-needed) heading="Upstream moved past the mirrored commit, a re-mirror is needed" ;;
           stalled) heading="Update stalled, every run for a week exited as transient" ;;
+          upstream-moved) heading="Upstream moved to another owner or name" ;;
           *) heading="Update failed" ;;
           esac
           branch="update/$pkg-$NEW_VERSION"

@@ -58,6 +58,7 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 - `tagFilter` is an extended regular expression that pins to one tag namespace when upstream publishes several. The newest matching tag wins.
 - The tag search pages through the list until it matches, so a namespace stays reachable behind a high-volume one.
 - A filter that matches nothing fails with `no-matching-tag`.
+- A GitHub upstream that answers under another owner or name fails with `upstream-moved`, so a renamed or transferred repository is not followed through its redirect.
 - Which type fits which repo: [adopting](adopt.md#which-kind-of-repo).
 
 ## `versionScheme`
