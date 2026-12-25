@@ -65,6 +65,7 @@ A value from Nix goes into the script as JSON, `json.loads(${builtins.toJSON (bu
 
 `desktops` runs the test once on each desktop it names: nixpkgs' own test of that desktop, with its user logged in, the repo's `nodes.machine` added and the repo's script in place of nixpkgs'.
 The script gets `desktop`, the session of that user, which answers the same way on each.
+The machine has 2 GB of memory. An app that needs more sets `nodes.machine.virtualisation.memorySize`.
 
 ```nix
 perSystem.std.vm.window = {

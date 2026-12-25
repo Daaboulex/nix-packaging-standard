@@ -20,3 +20,5 @@ The decisions that shape the standard, each with its reason. What a part does is
 | An exception is a baseline entry that may only shrink. | A rule can start strict in a repo that already breaks it, and the debt cannot grow. |
 | A repo that cannot be built in CI is proven to evaluate and is named as unbuilt. | A green run must never read as a build that did not happen. |
 | A repo at rest says so in its own `update.json`, and one script lists the fleet. | The state travels with the clone, also one with no remote, and sits in git with its reason. Scripts that each decide the fleet for themselves can disagree. |
+| A program is run in a machine or a session that nixpkgs tests itself. | nixpkgs keeps its test driver and its desktop tests working. A harness of our own would have to follow every desktop alone. |
+| A program is confined from outside, by jail.nix. | Wine, Proton and an FHS environment are no boundary. jail.nix takes binds that are only known at launch and lets a container start inside. nixpak and nix-bwrapper do not do both. |

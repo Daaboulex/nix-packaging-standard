@@ -77,7 +77,11 @@ let
         { inherit (cfg) nodes; }
         {
           name = lib.mkForce "${name}-${desktop}";
-          nodes.machine.environment.systemPackages = tools cfg.pkgs;
+          nodes.machine = {
+            environment.systemPackages = tools cfg.pkgs;
+            # why: the 1 GB a NixOS test machine has by default is all that Plasma alone takes, and a full one ends the test in a kernel panic
+            virtualisation.memorySize = lib.mkDefault 2048;
+          };
           extraPythonPackages = python: [ (desktopHelper python) ];
           skipTypeCheck = lib.mkOverride 90 false;
           testScript = lib.mkMerge [
