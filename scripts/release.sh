@@ -13,7 +13,7 @@ release - verify HEAD of the standard against every consumer, then tag it and mo
   --dry-run      run every check and print the tag message, but tag and push nothing.
 
 Refuses unless the tree is clean on main and pushed, the standard's CI passed on GitHub for that
-commit, and the release branch fast-forwards to it.
+commit, the release branch fast-forwards to it, and a dry run of the push passes the push hooks.
 
 Fleet check: each consumer under PKG_REPOS_DIR is cloned at its origin/main (HEAD when it has no
 remote), the clone is rolled to the candidate (pin and synced files), and every system it declares
@@ -224,6 +224,8 @@ main() {
   ci=$(gh run list -R "$slug" --workflow ci.yml --commit "$sha" --limit 1 --json status,conclusion --jq '.[0] | "\(.status)/\(.conclusion)"') ||
     refuse "could not read the CI runs of $sha"
   [ "$ci" = completed/success ] || refuse "CI on $sha is '${ci:-no run}', not completed/success"
+  git -C "$STD" push --dry-run origin "$sha:refs/heads/release" ||
+    refuse "the push that would publish $version is refused, as said above, so the fleet was not checked"
 
   work=$(mktemp -d -t std-release-XXXXXX)
   trap remove_work EXIT

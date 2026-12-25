@@ -5691,6 +5691,12 @@ released() {
 released "$d/none"
 check "a release that finds no consumer is refused, after its work folder was made" "1 1" "$? $(grep -c '^release: no consumer found under ' "$d/out")"
 check "and leaves nothing in the temp directory" "0" "$(find "$d/tmp" -mindepth 1 -maxdepth 1 | wc -l)"
+printf '#!/usr/bin/env bash\necho "the hook says no"\nexit 1\n' >"$d/std/.git/hooks/pre-push"
+chmod +x "$d/std/.git/hooks/pre-push"
+released "$d/none"
+check "a release whose push a hook refuses is refused before the fleet is checked, and shows what the hook said" "1 1 0" \
+  "$? $(grep -c '^the hook says no$' "$d/out") $(grep -c '^== release ' "$d/out")"
+rm "$d/std/.git/hooks/pre-push"
 mkdir -p "$d/repos/unreachable/.github"
 printf '{"upstream":{"type":"none"}}\n' >"$d/repos/unreachable/.github/update.json"
 (cd "$d/repos/unreachable" && git init -q && git remote add origin "$d/no-such-remote.git") >>"$d/setup.log" 2>&1

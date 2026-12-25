@@ -19,6 +19,7 @@ scripts/release.sh v3.0.1 --notes notes.md
 - The version is newer than every tag.
 - A notes file says what the release changes. It is written for a person and opens the tag message, so `git show <tag>` is the record of a release.
 - `release` fast-forwards to the commit.
+- A dry run of the push passes the push hooks.
 - The fleet check passes for every consumer not named with `--skip`.
 
 ## The fleet check
