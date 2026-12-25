@@ -279,18 +279,53 @@ TRACK_KEY=$(echo "$CONFIG" | jq -r '.trackKey // "commit"')
 
 output "package_name" "$PACKAGE"
 
+refuse_unread() {
+  local why_nothing_reads_it="$1" keys key unread=""
+  shift
+  local -a still_read=("$@")
+  keys=$(jq -r '
+    (["package", "description", "topics", "platforms", "dormant", "generated", "alsoInNixpkgs", "pythonRequirements", "upstream", "upstream.type"] + $ARGS.positional) as $read
+    | [to_entries[], (.upstream | to_entries[] | .key |= "upstream." + .)]
+    | map(select(.value != null and .value != [] and .value != false) | .key)
+    | (. - $read) | sort | .[]' --args "${still_read[@]}" <<<"$CONFIG")
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    if [ "$UPSTREAM_TYPE" = custom ] && grep -qw -- "${key##*.}" scripts/update.sh; then continue; fi
+    unread+="${unread:+, }$key"
+  done <<<"$keys"
+  [ -n "$unread" ] || return 0
+  err "update.json sets $unread, which nothing reads: $why_nothing_reads_it. Delete it."
+  output "updated" "false"
+  output "error_type" "config-error"
+  exit 1
+}
+
 # --- No-upstream / custom repos skip ------------------------------------
 if [ "$UPSTREAM_TYPE" = "none" ] || [ "$UPSTREAM_TYPE" = "null" ]; then
+  refuse_unread "with upstream type none no updater runs" \
+    packageFile versionFile versionAttr upstream.owner upstream.repo
   log "Upstream type is 'none' — skipping"
   output "updated" "false"
   rehearse_sources || exit 1
   exit 0
 fi
 if [ "$UPSTREAM_TYPE" = "custom" ]; then
+  refuse_unread "this repo's own scripts/update.sh does not name it"
   log "Upstream type is 'custom' — repo provides its own update logic"
   output "updated" "false"
   rehearse_sources || exit 1
   exit 0
+fi
+
+if [ "$TRACK_ONLY" = "true" ]; then
+  refuse_unread "a trackOnly repo builds nothing" trackOnly trackFile trackKey \
+    upstream.owner upstream.repo upstream.branch upstream.host upstream.project upstream.url
+fi
+if jq -e '.verify | (.binary != null and .check != null) or (.binary == null and .args != null)' <<<"$CONFIG" >/dev/null; then
+  err "verify.check is read only without verify.binary, and verify.args only with it. Delete the one that is not read."
+  output "updated" "false"
+  output "error_type" "config-error"
+  exit 1
 fi
 
 # --- Hash-config validation ---------------------------------------------

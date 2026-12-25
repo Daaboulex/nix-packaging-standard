@@ -17,7 +17,7 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 
 ## Fields
 
-`package` and `upstream` are required. An unknown field is refused.
+`package` and `upstream` are required. An unknown field is refused, and so is one nothing reads for this kind of repo.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -137,10 +137,12 @@ A `files` object in the track file is the file ledger. It needs `github-commit`.
 
 ## `verify`
 
+The updater reads it, so a repo of type `none` or `custom` and a `trackOnly` one have none.
+
 | Field | Meaning |
 |---|---|
 | `check` | `eval`: evaluation and a clean build are the whole verification. `elf`, `wrapper`, `desktop`: the named artifact must also exist under `result/`. |
-| `binary`, `args` | Run a built binary under `result/bin` instead. |
+| `binary`, `args` | Run a built binary under `result/bin`. It takes the place of `check`. |
 
 - A build that lacks the artifact fails the update as `verification-error`.
 - A verified binary that misses a shared library fails as `missing-deps`.

@@ -202,8 +202,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-commit", "owner": "o", "repo": "r", "branch": "master" },
-  "trackOnly": true, "trackFile": "upstream-version.json", "trackKey": "commit",
-  "packageFile": null, "hashes": [], "verify": { "check": "eval" } }
+  "trackOnly": true, "trackFile": "upstream-version.json", "trackKey": "commit" }
 JSON
 printf '{ "commit": "aaaaaaa", "date": "x" }\n' >"$d/upstream-version.json"
 printf '{ "sha": "bbbbbbbb000000000000000000000000000000000" }\n' >"$WORK/commit.json"
@@ -301,8 +300,7 @@ ledger_fixture "$d" aaaaaaa
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
-  "trackOnly": true, "trackFile": "upstream-version.json", "trackKey": "commit",
-  "packageFile": null, "hashes": [], "verify": { "check": "eval" } }
+  "trackOnly": true, "trackFile": "upstream-version.json", "trackKey": "commit" }
 JSON
 STUB_GIT_REV="0bc68ab1962d62e66251a43a5b076f3c470b4189" run_update "$d"
 check "a ledger on an upstream GitHub cannot compare is a config error" "1 config-error" "$RC $(get "$d" error_type)"
@@ -314,8 +312,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
-  "trackOnly": true, "trackFile": "upstream-version.json", "trackKey": "commit",
-  "packageFile": null, "hashes": [], "verify": { "check": "eval" } }
+  "trackOnly": true, "trackFile": "upstream-version.json", "trackKey": "commit" }
 JSON
 printf '{ "commit": "aaaaaaa", "date": "x" }\n' >"$d/upstream-version.json"
 : >"$d/.git-fail-once"
@@ -423,7 +420,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "none", "owner": "Daaboulex", "repo": "x" },
-  "packageFile": "flake.nix", "hashes": [], "verify": { "check": "wrapper" } }
+  "packageFile": "flake.nix" }
 JSON
 run_update "$d"
 check "first-party exits 0" "0" "$RC"
@@ -3418,6 +3415,36 @@ tree_with ledger-off-github '{ "package": "x", "upstream": { "type": "git-ls-rem
 for t in rev-only-on-a-release unstable-date-on-a-tag variants-on-a-tag variants-without-markers requirements-without-marker ledger-off-github; do
   validated "$d/$t"
   check "$t: refused as a config error before any fetch" "rc=1 error=config-error calls=0" "$(verdict "$d/$t")"
+done
+unread() { # unread <name> <key>  -> whether that config is refused for that key alone
+  validated "$d/$1"
+  printf 'rc=%s names=%s' "$RC" "$(grep -oE 'sets [^:]*, which nothing reads' "$d/$1.log" | sed 's/^sets //; s/, which nothing reads$//')"
+}
+own='"upstream": { "type": "none", "owner": "o", "repo": "r" }'
+custom='"upstream": { "type": "custom", "url": "https://example.invalid" }'
+tree_with first-party '{ "package": "x", '"$own"', "packageFile": "flake.nix", "versionFile": "Cargo.toml", "versionAttr": "version", "hashes": [] }'
+check "a first-party repo states its version file, which the audit reads" "rc=0 names=" "$(unread first-party)"
+tree_with first-party-facts "$(jq -c '.dormant = "kept for reference" | .generated = ["runs/"] | .platforms = { "aarch64-linux": "no upstream build" }' "$standard_root/tests/configs/also-in-nixpkgs.json")"
+check "and what the repo is, which other checks read" "rc=0 names=" "$(unread first-party-facts)"
+tree_with first-party-verify '{ "package": "x", '"$own"', "verify": { "binary": null, "check": "wrapper" } }'
+check "a first-party repo's verify is refused: no updater runs there, so nothing is verified" "rc=1 names=verify" "$(unread first-party-verify)"
+tree_with custom-unread '{ "package": "x", '"$custom"', "packageFile": "package.nix", "hashes": [ "hash" ] }'
+mkdir "$d/custom-unread/scripts"
+cat >"$d/custom-unread/scripts/update.sh" <<'SH'
+curl "$(jq -r .upstream.url .github/update.json)"
+SH
+check "a custom repo's keys its own updater does not read are refused" "rc=1 names=hashes, packageFile" "$(unread custom-unread)"
+cat >>"$d/custom-unread/scripts/update.sh" <<'SH'
+file=$(jq -r .packageFile .github/update.json) && jq -r ".hashes[]" .github/update.json
+SH
+check "and pass once it reads them" "rc=0 names=" "$(unread custom-unread)"
+tree_with mirror-verify '{ "package": "x", "upstream": { "type": "github-commit", "owner": "o", "repo": "r" }, "trackOnly": true, "verify": { "check": "eval" } }' \
+  upstream-version.json '{ "commit": "aaaaaaa" }'
+check "a trackOnly repo's verify is refused: it builds nothing" "rc=1 names=verify" "$(unread mirror-verify)"
+for pair in '"binary": "x", "check": "elf"' '"binary": null, "args": "--version"'; do
+  tree_with verify-pair '{ "package": "x", '"$release"', "hashes": [], "verify": { '"$pair"' } }' package.nix '{ version = "1.0"; }'
+  validated "$d/verify-pair"
+  check "verify { $pair } is refused: one half is never read" "rc=1 error=config-error calls=0" "$(verdict "$d/verify-pair")"
 done
 
 echo "Test 51: std-update-json runs the updater's own config checks on the repo"
