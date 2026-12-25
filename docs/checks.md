@@ -8,7 +8,7 @@ A repo gets all of this by importing `inputs.std.flakeModules.base`.
 | Output | What it is |
 |---|---|
 | `checks.package-<name>` | Every package the flake declares, on each system its `meta.platforms` supports, so `nix flake check` builds it. |
-| `checks.pre-commit` | Every hook below over the whole tree, on one system per repo: `x86_64-linux` when the repo declares it, else its first system. |
+| `checks.pre-commit` | Every hook below over the whole tree. |
 | `checks.std-*` | The checks in the next table. |
 | `formatter` | What `nix fmt` runs. |
 | `devShells.default` | The shell with the hooks the repo configures. See [dev state](dev-state.md). |
@@ -16,6 +16,12 @@ A repo gets all of this by importing `inputs.std.flakeModules.base`.
 | `std-write-option-reference`, an app | Writes `docs/OPTIONS.md`, where the flake names a module. |
 
 The formatter and the dev shell exist on every system in `systems.nix`, whatever systems the repo's packages build for.
+
+### What a local run covers
+
+- Every check of the standard exists on each system the flake lists. A green `nix flake check` on one of them is CI's verdict on everything that is read from the tree.
+- It leaves out the packages and the repo's own checks of the other systems. CI builds those.
+- On a system the flake does not list it checks nothing and passes, with a warning that names the systems it left out. There, `nix flake check --no-build --all-systems` evaluates every check and builds none.
 
 ## Checks
 
@@ -92,7 +98,6 @@ perSystem.std.detect.shell = {
 
 - Every detection takes `mode`, `paths` and an optional `exclude`: files or directories under `paths` to leave out.
 - Each becomes the check `std-detect-<name>`.
-- A detection runs once per repository, on the system the lint check runs on.
 - A detection that is switched on fails when a path it names does not exist, or when its paths hold no file of its language.
 
 <!-- BEGIN generated:detections -->

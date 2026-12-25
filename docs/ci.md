@@ -25,7 +25,7 @@ Four reusable workflows in `.github/workflows/`, called by every repo through it
 - Before the build, every declared system is evaluated with import from derivation forbidden (`evaluate-every-system.sh`). A check that reads a built file at evaluation passes on a store that holds the file and fails on any other; forbidden, it fails everywhere alike and names the file.
 - Every build goes through `build-checks.sh`, which sizes the evaluation to the machine's memory and names the machine on its first line.
 - A push builds only the checks whose derivation differs from the commit before it, when that commit is proven green (`scripts/checks-to-build.sh`). Every other run builds every check: a pull request, a manual run, and a push whose base is unknown, unproven or does not evaluate.
-- The lint check runs once per repo, not once per system: it reads the same files with the same rules on any architecture.
+- A check that reads only the tree runs on every declared system too, so a run on the machine a change is written on already gives its verdict.
 - No binary cache token is needed: `cache.nixos.org` serves every unmodified dependency.
 
 ## What a green run means

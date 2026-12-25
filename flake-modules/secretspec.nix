@@ -1,4 +1,3 @@
-lintSystem:
 {
   lib,
   flake-parts-lib,
@@ -27,7 +26,6 @@ in
     {
       config,
       pkgs,
-      system,
       ...
     }:
     let
@@ -41,7 +39,7 @@ in
         typos.excludes = encrypted;
       };
 
-      checks = lib.optionalAttrs (system == lintSystem) (standard {
+      checks = standard {
         std-secretspec =
           pkgs.runCommand "std-secretspec"
             {
@@ -56,6 +54,6 @@ in
               } ${lib.escapeShellArgs cfg.references}
               touch "$out"
             '';
-      });
+      };
     };
 }

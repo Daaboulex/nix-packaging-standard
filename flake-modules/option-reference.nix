@@ -1,4 +1,3 @@
-lintSystem:
 {
   lib,
   flake-parts-lib,
@@ -109,7 +108,6 @@ in
     {
       config,
       pkgs,
-      system,
       ...
     }:
     let
@@ -222,32 +220,30 @@ in
         meta.description = "Write ${target} from the modules this flake declares under std.option-reference";
       };
 
-      checks = lib.optionalAttrs (system == lintSystem) (
-        import ./standard-checks.nix lib {
-          std-option-reference =
-            if faults != [ ] then
-              pkgs.runCommand "std-option-reference" { passthru.rendered = rendered; } (
-                lib.concatMapStringsSep "\n" (fault: "echo ${lib.escapeShellArg "::error::${fault}"}") faults
-                + "\nexit 1\n"
-              )
-            else
-              pkgs.runCommand "std-option-reference"
-                {
-                  inherit rendered;
-                  committed = builtins.readFile (src + "/${target}");
-                  passAsFile = [
-                    "rendered"
-                    "committed"
-                  ];
-                }
-                ''
-                  if ! diff -u "$committedPath" "$renderedPath"; then
-                    echo "::error::${target} is not what the modules declare; rewrite it with: ${rewrite}"
-                    exit 1
-                  fi
-                  touch "$out"
-                '';
-        }
-      );
+      checks = import ./standard-checks.nix lib {
+        std-option-reference =
+          if faults != [ ] then
+            pkgs.runCommand "std-option-reference" { passthru.rendered = rendered; } (
+              lib.concatMapStringsSep "\n" (fault: "echo ${lib.escapeShellArg "::error::${fault}"}") faults
+              + "\nexit 1\n"
+            )
+          else
+            pkgs.runCommand "std-option-reference"
+              {
+                inherit rendered;
+                committed = builtins.readFile (src + "/${target}");
+                passAsFile = [
+                  "rendered"
+                  "committed"
+                ];
+              }
+              ''
+                if ! diff -u "$committedPath" "$renderedPath"; then
+                  echo "::error::${target} is not what the modules declare; rewrite it with: ${rewrite}"
+                  exit 1
+                fi
+                touch "$out"
+              '';
+      };
     };
 }

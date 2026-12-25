@@ -27,7 +27,7 @@
 
       imports = [
         inputs.git-hooks.flakeModule
-        (import ./flake-modules/detect.nix "x86_64-linux")
+        ./flake-modules/detect.nix
       ];
 
       perSystem =
@@ -187,11 +187,16 @@
               custom = (baseOn ./tests/fixtures/consumer-custom [ system ]).${system};
               firstParty = (baseOn ./tests/fixtures/consumer-firstparty [ system ]).${system};
               updateCaller = ".github/workflows/update.yml";
-              both = baseOn ./tests/fixtures/consumer-current [
-                "x86_64-linux"
-                "aarch64-linux"
-              ];
-              armOnly = baseOn ./tests/fixtures/consumer-current [ "aarch64-linux" ];
+              everySwitch = baseOnWith ./tests/fixtures/option-reference/control (import ./systems.nix) {
+                perSystem.std = {
+                  option-reference."Demo module" = ./tests/fixtures/option-reference/control/module.nix;
+                  secretspec.enable = true;
+                  detect.shell = {
+                    mode = "gate";
+                    paths = [ "." ];
+                  };
+                };
+              };
               commitMessageApp =
                 extra:
                 (flakeOn ./tests/fixtures/consumer-current [ system ] extra)
@@ -270,13 +275,18 @@
                     assistantOwn = [ "CLAUDE.md" ];
                   }
                 )
-                (expect "a consumer declaring both systems lints on x86_64-linux" (
-                  both.x86_64-linux ? pre-commit
-                ) true)
-                (expect "and does not lint again on aarch64-linux" (both.aarch64-linux ? pre-commit) false)
-                (expect "a consumer declaring only aarch64-linux lints there" (
-                  armOnly.aarch64-linux ? pre-commit
-                ) true)
+                (expect "a consumer has the same checks of the standard on every system it lists" (lib.unique (
+                  lib.mapAttrsToList (_: lib.attrNames) everySwitch
+                )) [ (lib.attrNames everySwitch.${system}) ])
+                (expect "among them the ones that read only its tree" (lib.filter
+                  (name: !everySwitch.${system} ? ${name})
+                  [
+                    "pre-commit"
+                    "std-detect-shell"
+                    "std-option-reference"
+                    "std-secretspec"
+                  ]
+                ) [ ])
                 (expect "a consumer that switches no detection on gets none" (current ? std-detect-shell) false)
                 (expect "a consumer that names no module gets no option reference check" (
                   current ? std-option-reference
@@ -513,7 +523,7 @@
               control = fixture "control";
               on =
                 source: module:
-                (baseOnWith source [ system ] {
+                (baseOnWith source (import ./systems.nix) {
                   perSystem.std.option-reference."Demo module" = module;
                 }).${system}.std-option-reference;
               described =

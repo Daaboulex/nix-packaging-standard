@@ -1,4 +1,3 @@
-lintSystem:
 {
   lib,
   flake-parts-lib,
@@ -124,7 +123,6 @@ in
     {
       config,
       pkgs,
-      system,
       ...
     }:
     let
@@ -301,10 +299,8 @@ in
         '';
     in
     {
-      checks = lib.optionalAttrs (system == lintSystem) (
-        import ./standard-checks.nix lib (
-          lib.mapAttrs' (name: on: lib.nameValuePair "std-detect-${name}" (check name on)) cfg
-        )
+      checks = import ./standard-checks.nix lib (
+        lib.mapAttrs' (name: on: lib.nameValuePair "std-detect-${name}" (check name on)) cfg
       );
     };
 }

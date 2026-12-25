@@ -22,11 +22,6 @@
   ...
 }:
 let
-  lintSystem =
-    if builtins.elem "x86_64-linux" config.systems then
-      "x86_64-linux"
-    else
-      builtins.head config.systems;
   devShell =
     pkgs: config:
     (import ../lib.nix).mkDevShell { inherit pkgs config; } {
@@ -44,9 +39,9 @@ in
 {
   imports = [
     inputs.git-hooks.flakeModule
-    (import ./detect.nix lintSystem)
-    (import ./option-reference.nix lintSystem)
-    (import ./secretspec.nix lintSystem)
+    ./detect.nix
+    ./option-reference.nix
+    ./secretspec.nix
   ];
 
   flake.formatter = lib.genAttrs buildsNothing (
@@ -60,7 +55,6 @@ in
     {
       config,
       pkgs,
-      system,
       ...
     }:
     let
@@ -168,9 +162,7 @@ in
           );
         }
       ];
-      pre-commit.check.enable = system == lintSystem;
-
-      apps = lib.optionalAttrs (system == lintSystem) {
+      apps = {
         std-check-commit-messages = {
           type = "app";
           program = lib.getExe (
