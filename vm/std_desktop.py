@@ -78,8 +78,10 @@ class Desktop:
         return output
 
     def start(self, command: str) -> None:
-        """Start a program in the session and leave it running. Its output goes to the journal."""
-        self.machine.succeed(self._unit("", f"exec {command}"))
+        """Start a program in the session and leave it running, also when it goes on in another process. Its output goes to the journal."""
+        self.machine.succeed(
+            self._unit("--property=ExitType=cgroup", f"exec {command}")
+        )
 
     def _json(self, command: str) -> Any:
         return json.loads(self.run(command))

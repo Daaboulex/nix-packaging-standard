@@ -69,6 +69,13 @@ in
       with subtest("the window is gone once it is closed"):
           desktop.close("std probe")
           desktop.wait_until_closed("std probe")
+
+      with subtest("a program whose launcher exits keeps running"):
+          desktop.start("sh -c 'setsid std-probe & sleep 2'")
+          desktop.wait_for_window("std probe")
+          machine.wait_until_fails("pgrep -f '^sh -c setsid'")
+          machine.sleep(3)
+          desktop.wait_for_window("std probe", timeout=1)
     '';
   };
 }
