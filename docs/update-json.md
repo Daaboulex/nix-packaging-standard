@@ -68,7 +68,7 @@ For commit-tracked types. Both schemes other than `literal` compare by `rev`.
 | Value | Writes |
 |---|---|
 | `literal` | Upstream's string verbatim. For a commit type, a bare 7-character hash. |
-| `unstable-date` | `<base>-unstable-<YYYY-MM-DD>`, the nixpkgs convention for a snapshot. `<base>` is upstream's newest tag matching `tagFilter`, fetched again on every bump. |
+| `unstable-date` | `<base>-unstable-<YYYY-MM-DD>`, the nixpkgs convention for a snapshot. `<base>` is upstream's newest tag matching `tagFilter`, fetched again on every bump, and the day is the one upstream committed the snapshot on. |
 | `rev-only` | The `rev`, its hash and date, and leaves the version string alone. For a package whose version is upstream's self-reported value. |
 
 - `versionBase` is read only when upstream publishes no matching tag, or the type has no tag lookup (`gitlab-commit`, `gitea-commit`).

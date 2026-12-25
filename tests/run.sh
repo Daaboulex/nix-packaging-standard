@@ -150,6 +150,16 @@ SH
 printf '#!/usr/bin/env bash\nexit 0\n' >"$BIN/sleep"
 chmod +x "$BIN/curl" "$BIN/git" "$BIN/nix" "$BIN/file" "$BIN/sleep"
 
+# why: the updater asks git itself for a commit's day, so the tests give it one real commit, made on a day no run falls on
+UPSTREAM="$WORK/upstream"
+UPSTREAM_DAY=2026-01-02
+{
+  git init -q "$UPSTREAM" &&
+    GIT_AUTHOR_DATE="2020-02-02T12:00:00Z" GIT_COMMITTER_DATE="${UPSTREAM_DAY}T12:00:00Z" \
+      git -C "$UPSTREAM" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m one &&
+    UPSTREAM_REV=$(git -C "$UPSTREAM" rev-parse HEAD)
+} || exit 1
+
 run_update() { # run_update <repodir> [<update.sh argument>]  -> sets RC; outputs in <repodir>/out.env
   local dir="$1"
   (
@@ -163,6 +173,8 @@ run_update() { # run_update <repodir> [<update.sh argument>]  -> sets RC; output
       STUB_GIT_TAGS="${STUB_GIT_TAGS:-}" \
       STUB_GIT_FAIL_ONCE="${STUB_GIT_FAIL_ONCE:-}" \
       STUB_CURL_ARGS="${STUB_CURL_ARGS:-}" STUB_CURL_STATUS="${STUB_CURL_STATUS:-}" \
+      GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="url.$UPSTREAM.insteadOf" GIT_CONFIG_VALUE_0=u \
+      GIT_CONFIG_KEY_1="url.$UPSTREAM.insteadOf" GIT_CONFIG_VALUE_1=https://github.com/o/r \
       bash "$UPDATE" "${@:2}" >"$dir/log" 2>&1
   )
   RC=$?
@@ -341,7 +353,7 @@ cat >"$d/version.json" <<'JSON'
   "date": "2026-01-01"
 }
 JSON
-NEWREV="new1111111111111111111111111111111111111b"
+NEWREV="$UPSTREAM_REV"
 NEWHASH="sha256-NEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEW="
 cat >"$WORK/mismatch.txt" <<EOF
 error: hash mismatch in fixed-output derivation '/nix/store/zzz-source.drv':
@@ -353,7 +365,8 @@ check "rev-only exits 0" "0" "$RC"
 check "marketing version kept" "26.2.0-devel" "$(jq -r .version "$d/version.json")"
 check "rev bumped" "$NEWREV" "$(jq -r .rev "$d/version.json")"
 check "JSON-resident hash written" "$NEWHASH" "$(jq -r .hash "$d/version.json")"
-check "new_version is short rev" "new1111" "$(get "$d" new_version)"
+check "new_version is short rev" "${UPSTREAM_REV:0:7}" "$(get "$d" new_version)"
+check "the date beside the rev is the commit's day" "$UPSTREAM_DAY" "$(jq -r .date "$d/version.json")"
 
 # ---- Test 4: elf verify is robust to multi-output / non-ELF-first layout ---
 # Regression for vfio-stealth-nix #5. The verify must SCAN for a real ELF, not
@@ -379,7 +392,7 @@ printf '\177ELF\002\001\001\0' >"$d/_out/lib/libqemu.so"  # real ELF magic, in l
 chmod +x "$d/_out/bin/qemu-ga"
 ln -s _out "$d/result" # nix build => symlink, not a dir
 : >"$d/.nixflag"       # make the nix-build stub succeed
-STUB_GIT_REV="new2222222222222222222222222222222222222c" run_update "$d"
+STUB_GIT_REV="$UPSTREAM_REV" run_update "$d"
 check "elf verify passes (exit 0)" "0" "$RC"
 check "update recorded" "true" "$(get "$d" updated)"
 check "no verification-error" "" "$(get "$d" error_type)"
@@ -394,7 +407,7 @@ printf '#!/bin/sh\necho only-a-script\n' >"$d/_out/bin/qemu-ga" # non-ELF; lib/ 
 chmod +x "$d/_out/bin/qemu-ga"
 ln -s _out "$d/result"
 : >"$d/.nixflag"
-STUB_GIT_REV="new2222222222222222222222222222222222222c" run_update "$d"
+STUB_GIT_REV="$UPSTREAM_REV" run_update "$d"
 check "no-ELF exits 1" "1" "$RC"
 check "error_type verification-error" "verification-error" "$(get "$d" error_type)"
 
@@ -1369,9 +1382,8 @@ GOT="$(cd "$d" && git ls-files -i -c --exclude-per-directory=.gitignore)"
 check "check catches tracked+ignored file" ".claude/settings.json" "$GOT"
 
 # ---- Tests 18: unstable-date base tracks upstream's tags --------------------
-TODAY="$(date -u +%Y-%m-%d)"
 
-echo "Test 18: unstable-date derives its base from upstream's newest tag"
+echo "Test 18: unstable-date takes its base from upstream's newest tag and its day from the commit"
 d="$WORK/t18"
 mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
@@ -1381,14 +1393,14 @@ cat >"$d/.github/update.json" <<'JSON'
   "packageFile": "package.nix", "hashes": [], "verify": { "check": "eval" } }
 JSON
 printf '{\n  version = "1.1.1-unstable-2026-08-01";\n  rev = "old1111111111111111111111111111111111111";\n}\n' >"$d/package.nix"
-printf '{ "sha": "new2222222222222222222222222222222222222c" }\n' >"$WORK/t18-commit.json"
+printf '{ "sha": "%s" }\n' "$UPSTREAM_REV" >"$WORK/t18-commit.json"
 printf '[{"name":"v1.1.2"},{"name":"v1.1.1"},{"name":"v1.1.0"}]\n' >"$WORK/t18-tags.json"
 : >"$d/.nixflag"
 STUB_CURL_FILE="$WORK/t18-commit.json" STUB_CURL_TAGS_FILE="$WORK/t18-tags.json" run_update "$d"
 check "base is upstream's newest tag, not the declared versionBase" \
-  "1.1.2-unstable-$TODAY" "$(get "$d" new_version)"
+  "1.1.2-unstable-$UPSTREAM_DAY" "$(get "$d" new_version)"
 check "derived base is what lands in the package" \
-  "1.1.2-unstable-$TODAY" "$(grep -oP 'version = "\K[^"]+' "$d/package.nix")"
+  "1.1.2-unstable-$UPSTREAM_DAY" "$(grep -oP 'version = "\K[^"]+' "$d/package.nix")"
 
 echo "Test 18b: a tagless upstream falls back to versionBase"
 d="$WORK/t18b"
@@ -1398,7 +1410,7 @@ printf '{\n  version = "1.1.1-unstable-2026-08-01";\n  rev = "old111111111111111
 printf '[]\n' >"$WORK/t18b-tags.json"
 : >"$d/.nixflag"
 STUB_CURL_FILE="$WORK/t18-commit.json" STUB_CURL_TAGS_FILE="$WORK/t18b-tags.json" run_update "$d"
-check "tagless upstream keeps versionBase" "1.1.1-unstable-$TODAY" "$(get "$d" new_version)"
+check "tagless upstream keeps versionBase" "1.1.1-unstable-$UPSTREAM_DAY" "$(get "$d" new_version)"
 
 echo "Test 18c: a tag fetch error never invents a base"
 d="$WORK/t18c"
@@ -1420,12 +1432,25 @@ cat >"$d/.github/update.json" <<'JSON'
   "versionScheme": "unstable-date", "versionBase": "1.1.1",
   "versionFile": "version.json", "hashes": [], "verify": { "check": "eval" } }
 JSON
-printf '{ "version": "1.1.2-unstable-2026-08-01", "rev": "new2222222222222222222222222222222222222c", "hash": "sha256-x", "date": "2026-08-01" }\n' >"$d/version.json"
+printf '{ "version": "1.1.2-unstable-2026-08-01", "rev": "%s", "hash": "sha256-x", "date": "2026-08-01" }\n' "$UPSTREAM_REV" >"$d/version.json"
 before="$(cat "$d/version.json")"
 : >"$d/.nixflag"
 STUB_CURL_FILE="$WORK/t18-commit.json" STUB_CURL_TAGS_FILE="$WORK/t18-tags.json" run_update "$d"
 check "unchanged rev in version.json is a no-op" "false" "$(get "$d" updated)"
 check "no-op leaves version.json byte-identical" "$before" "$(cat "$d/version.json")"
+
+echo "Test 18e: a commit whose day cannot be read is retried on the next run, and nothing is written"
+d="$WORK/t18e"
+mkdir -p "$d/.github"
+cp "$WORK/t18/.github/update.json" "$d/.github/update.json"
+printf '{\n  version = "1.1.1-unstable-2026-08-01";\n  rev = "old1111111111111111111111111111111111111";\n}\n' >"$d/package.nix"
+before="$(cat "$d/package.nix")"
+printf '{ "sha": "%s" }\n' "${UPSTREAM_REV//[0-9a-f]/b}" >"$WORK/t18e-commit.json"
+: >"$d/.nixflag"
+STUB_CURL_FILE="$WORK/t18e-commit.json" STUB_CURL_TAGS_FILE="$WORK/t18-tags.json" run_update "$d"
+check "a commit upstream does not serve exits 2" "2" "$RC"
+check "and writes nothing" "$before" "$(cat "$d/package.nix")"
+check "and git's own reason is in the log" "yes" "$(if grep -q "${UPSTREAM_REV//[0-9a-f]/b}" "$d/log" && grep -q '^fatal: ' "$d/log"; then echo yes; else echo no; fi)"
 
 # ---- Test 19: a red check suite stops the update before it is pushed -------
 echo "Test 19: a failing check aborts the update"
@@ -1519,10 +1544,10 @@ cat >"$d/package.nix" <<'NIX'
 { }: { rev = "1111111111111111111111111111111111111111"; version = "0.0.1-unstable-2020-01-01"; hash = "sha256-AAAA"; }
 NIX
 : >"$d/.nixflag"
-STUB_GIT_REV=2222222222222222222222222222222222222222 \
+STUB_GIT_REV="$UPSTREAM_REV" \
   STUB_GIT_TAGS="$(printf 'aaa\trefs/tags/v0.2.0\nbbb\trefs/tags/test-tag2\nccc\trefs/tags/v0.2.1\nddd\trefs/tags/0.0.3.git\neee\trefs/tags/v0.3.0-rc1\n')" \
   run_update "$d"
-check "the newest release tag wins, junk and rc excluded" "0.2.1-unstable-$(date -u +%Y-%m-%d)" "$(get "$d" new_version)"
+check "the newest release tag wins, junk and rc excluded" "0.2.1-unstable-$UPSTREAM_DAY" "$(get "$d" new_version)"
 
 # ---- Test 22: check-shell-pipelines covers workflow files ------------------
 # GitHub runs every step under `bash -eo pipefail`, so a piped grep in a
@@ -3668,9 +3693,9 @@ JSON
 done
 mkdir -p "$d/shipped/_out/share/applications"
 : >"$d/shipped/_out/share/applications/com.core447.StreamController.desktop"
-STUB_GIT_REV="new2222222222222222222222222222222222222c" run_update "$d/bare"
+STUB_GIT_REV="$UPSTREAM_REV" run_update "$d/bare"
 check "a build with no desktop file fails the update as a verification error" "1 verification-error" "$RC $(get "$d/bare" error_type)"
-STUB_GIT_REV="new2222222222222222222222222222222222222c" run_update "$d/shipped"
+STUB_GIT_REV="$UPSTREAM_REV" run_update "$d/shipped"
 check "a build that ships one passes" "0 " "$RC $(get "$d/shipped" error_type)"
 
 echo "Test 58: a failed Maintenance stays named while the days after it ran only the cadence gate"

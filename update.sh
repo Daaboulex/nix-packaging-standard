@@ -543,6 +543,25 @@ github_api() {
   curl -sSfL "${auth[@]}" "$1"
 }
 
+# why: every host answers a commit's day in a shape of its own, and git reads it the same way from all of them
+# shellcheck disable=SC2329  # fetch_latest calls it through eval
+commit_day() {
+  local repo="$scratch/commit-day"
+  rm -rf "$repo"
+  git init -q --bare "$repo" &&
+    git -C "$repo" remote add origin "$1" &&
+    git -C "$repo" fetch -q --depth 1 --filter=tree:0 origin "$2" &&
+    git -C "$repo" show -s --format=%cs FETCH_HEAD
+}
+
+read_commit_day() {
+  COMMIT_DAY=$(fetch_latest "commit_day '$COMMIT_REPO' '$FULL_REV'") || {
+    warn "Failed to read the day of commit $FULL_REV from $COMMIT_REPO"
+    output "updated" "false"
+    exit 2
+  }
+}
+
 # fetch_paged_match <api-url-with-per_page> <jq-selector> — page through a
 # GitHub list endpoint until <jq-selector> (given $f = tagFilter) yields a
 # value. A repo publishing several tag namespaces can push the tracked one far
@@ -587,7 +606,7 @@ require_upstream_home() {
   fi
 }
 
-FULL_REV=""
+FULL_REV="" COMMIT_REPO="" COMMIT_DAY=""
 case "$UPSTREAM_TYPE" in
 github-release)
   OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
@@ -656,6 +675,7 @@ github-commit)
   }
   LATEST_VERSION="${LATEST_COMMIT:0:7}"
   FULL_REV="$LATEST_COMMIT"
+  COMMIT_REPO="https://github.com/$OWNER/$REPO"
   output "upstream_url" "https://github.com/$OWNER/$REPO/commit/$LATEST_COMMIT"
   ;;
 
@@ -684,6 +704,7 @@ gitlab-commit)
   }
   LATEST_VERSION="${LATEST_COMMIT:0:7}"
   FULL_REV="$LATEST_COMMIT"
+  COMMIT_REPO="https://$HOST/$PROJECT.git"
   output "upstream_url" "https://$HOST/$PROJECT/-/commit/$LATEST_COMMIT"
   ;;
 
@@ -699,6 +720,7 @@ gitea-commit)
   }
   LATEST_VERSION="${LATEST_COMMIT:0:7}"
   FULL_REV="$LATEST_COMMIT"
+  COMMIT_REPO="https://$HOST/$OWNER/$REPO.git"
   output "upstream_url" "https://$HOST/$OWNER/$REPO/commit/$LATEST_COMMIT"
   ;;
 
@@ -712,6 +734,7 @@ git-ls-remote)
   }
   LATEST_VERSION="${LATEST_COMMIT:0:7}"
   FULL_REV="$LATEST_COMMIT"
+  COMMIT_REPO="$URL"
   output "upstream_url" "$URL"
   ;;
 
@@ -819,8 +842,7 @@ fi
 # on every bump for a github-commit or git-ls-remote upstream, so a new release
 # cannot leave it understating the snapshot; update.json `versionBase` is the
 # fallback for a tagless upstream, and for a type that cannot list tags.
-# The rev (the real SHA) still tracks every commit. Comparison switches to the
-# rev, since the date string would otherwise differ every day and loop forever.
+# why: two commits of one day share a version string, so the rev decides whether upstream moved
 if [ "$VERSION_SCHEME" = "unstable-date" ] && [ "$MODE" != rehearse ]; then
   CURRENT_REV=$(read_current_rev)
   if [ -n "$CURRENT_REV" ] && [ "$CURRENT_REV" = "$FULL_REV" ]; then
@@ -863,7 +885,8 @@ if [ "$VERSION_SCHEME" = "unstable-date" ] && [ "$MODE" != rehearse ]; then
     output "error_type" "config-error"
     exit 1
   fi
-  LATEST_VERSION="${BASE}-unstable-$(date -u +%Y-%m-%d)"
+  read_commit_day
+  LATEST_VERSION="${BASE}-unstable-$COMMIT_DAY"
 fi
 
 # --- versionScheme: rev-only --------------------------------------------
@@ -890,12 +913,13 @@ log "Latest version: $LATEST_VERSION"
 output "new_version" "$LATEST_VERSION"
 
 # --- Compare -------------------------------------------------------------
-# unstable-date already compared by rev above; the date string can collide
-# (two commits the same day) so it must not gate the write here.
 if [ "$MODE" != rehearse ] && [ "$VERSION_SCHEME" != "unstable-date" ] && [ "$VERSION_SCHEME" != "rev-only" ] && [ "$CURRENT_VERSION" = "$LATEST_VERSION" ]; then
   log "Already up to date"
   output "updated" "false"
   exit 0
+fi
+if [ "$MODE" != rehearse ] && [ "$VERSION_FILE" = "version.json" ] && [ -n "$FULL_REV" ] && [ -z "$COMMIT_DAY" ]; then
+  read_commit_day
 fi
 log "Update found: $CURRENT_VERSION -> $LATEST_VERSION"
 output "updated" "true"
@@ -949,14 +973,15 @@ fi
 if [ "$MODE" = rehearse ]; then
   log "Rehearsal: the pinned version and rev stay as committed"
 elif [ "$VERSION_FILE" = "version.json" ]; then
+  DAY="${COMMIT_DAY:-$(date -u +%Y-%m-%d)}"
   if [ "$WRITE_VERSION" -eq 1 ]; then
-    jq --arg v "$LATEST_VERSION" --arg r "${FULL_REV:-$LATEST_VERSION}" \
-      '.version = $v | .rev = $r | .date = (now | strftime("%Y-%m-%d"))' \
+    jq --arg v "$LATEST_VERSION" --arg r "${FULL_REV:-$LATEST_VERSION}" --arg day "$DAY" \
+      '.version = $v | .rev = $r | .date = $day' \
       version.json >version.json.tmp && mv version.json.tmp version.json
   else
     # rev-only: bump rev + date, keep the human-set version string.
-    jq --arg r "${FULL_REV:-$LATEST_VERSION}" \
-      '.rev = $r | .date = (now | strftime("%Y-%m-%d"))' \
+    jq --arg r "${FULL_REV:-$LATEST_VERSION}" --arg day "$DAY" \
+      '.rev = $r | .date = $day' \
       version.json >version.json.tmp && mv version.json.tmp version.json
   fi
 else

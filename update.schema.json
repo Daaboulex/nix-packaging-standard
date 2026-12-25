@@ -221,7 +221,7 @@
         "rev-only"
       ],
       "default": "literal",
-      "description": "How the version literal is written. 'literal': the upstream string verbatim (a bare 7-char SHA for commit-tracked repos). 'unstable-date': '<base>-unstable-<YYYY-MM-DD>' (nixpkgs VCS-snapshot convention), where <base> is upstream's newest tagFilter-matching tag, refetched on every bump — commit-tracked types only; comparison is by rev. 'rev-only': bump rev (+ hash + date) and LEAVE the human-set version string untouched (git-snapshot packages like mesa-git whose version is upstream's self-reported MESA_VERSION); commit-tracked types only; comparison is by rev."
+      "description": "How the version literal is written. 'literal': the upstream string verbatim (a bare 7-char SHA for commit-tracked repos). 'unstable-date': '<base>-unstable-<YYYY-MM-DD>' (nixpkgs VCS-snapshot convention), where <base> is upstream's newest tagFilter-matching tag, refetched on every bump, and the day is the commit's — commit-tracked types only; comparison is by rev. 'rev-only': bump rev (+ hash + date) and LEAVE the human-set version string untouched (git-snapshot packages like mesa-git whose version is upstream's self-reported MESA_VERSION); commit-tracked types only; comparison is by rev."
     },
     "versionBase": {
       "type": "string",
