@@ -5799,6 +5799,8 @@ started_bare() {
 }
 nix build --no-link --impure --expr "$(started_bare 'flower')" >"$d/shows.log" 2>&1
 check "a program that shows a window and is still running at the end passes, in the Nix sandbox" "0" "$?"
+nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "by-session-type" ("printenv XDG_SESSION_TYPE | grep -x wayland && exec " + flower)')" >"$d/session-type.log" 2>&1
+check "a program that picks Wayland by the session type a login sets finds it" "0" "$?"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "idle" "exec sleep 600"')" >"$d/idle.log" 2>&1
 check "a program that keeps running and shows no window fails, and the failure says so" "1 1" \
   "$? $(grep -c 'FAIL: weston-.* kept running for 5 seconds and the compositor never showed a top-level window of it' "$d/idle.log")"

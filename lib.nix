@@ -188,7 +188,7 @@ rec {
         passAsFile = [ "script" ];
       }
       ''
-        export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/runtime" XDG_CONFIG_DIRS="$TMPDIR/no-config" XDG_DATA_DIRS=
+        export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/runtime" XDG_SESSION_TYPE=wayland XDG_CONFIG_DIRS="$TMPDIR/no-config" XDG_DATA_DIRS=
         mkdir -p "$HOME" "$XDG_CONFIG_DIRS"
         mkdir -m 700 "$XDG_RUNTIME_DIR"
         wlheadless-run -c weston --renderer=pixman --idle-time=0 --debug -- \
