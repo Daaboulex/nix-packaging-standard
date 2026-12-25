@@ -32,7 +32,7 @@ The formatter and the dev shell exist on every system in `systems.nix`, whatever
 | `std-rule-files` | An `AGENTS.md` or `CONTRIBUTING.md` that is missing or does not begin with the standard's head, and a `CLAUDE.md` tracked at the top of the repo. |
 | `std-follows-release` | An `inputs.std.url` that is not the `release` branch, `lib.releaseUrl`. |
 | `std-update-json` | A `.github/update.json` that breaks the schema or any check `update.sh --check-config` makes. |
-| `std-nixpkgs-overlap` | A package nixpkgs also has under the same name, without a line in `alsoInNixpkgs` saying what this repo adds. |
+| `std-nixpkgs-overlap` | A line in `alsoInNixpkgs` for a package this repo does not have. It warns about a package nixpkgs also has under the same name when no line says what this repo adds. |
 | `std-module-options` | An option that stays unset, `null`, `false` or empty in every `nixosModuleCheck` and `homeModuleCheck`, so nothing evaluates what it does. |
 | `std-nix-blocks-parse` | A `nix` code block in a tracked Markdown file that parses neither as an expression nor as the body of an attribute set. |
 | `std-devstate` | A `.gitignore` that misses a baseline entry. |

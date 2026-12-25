@@ -365,16 +365,19 @@ in
               unstated = lib.filter inNixpkgs (lib.subtractLists stated names);
               unknown = lib.subtractLists names stated;
             in
-            refusing "std-nixpkgs-overlap" { inherit unstated unknown; } (
-              map (
+            # why: a repo can state the field only once its pin knows it, so one release warns before the next refuses
+            lib.foldr
+              (
                 name:
-                "nixpkgs packages ${name} too: say under alsoInNixpkgs in .github/update.json what this repo adds to it, or put the repo to rest"
-              ) unstated
-              ++ map (
-                name:
-                "alsoInNixpkgs in .github/update.json names ${name}, which is no package of this repo: delete the line"
-              ) unknown
-            );
+                lib.warn "nixpkgs packages ${name} too: say under alsoInNixpkgs in .github/update.json what this repo adds to it, or put the repo to rest"
+              )
+              (refusing "std-nixpkgs-overlap" { inherit unstated unknown; } (
+                map (
+                  name:
+                  "alsoInNixpkgs in .github/update.json names ${name}, which is no package of this repo: delete the line"
+                ) unknown
+              ))
+              unstated;
 
           std-module-options =
             let

@@ -35,6 +35,7 @@ For each consumer:
 - A release never builds a consumer's own package: a synced file changes the source of every consumer that builds from its whole tree, and with it every package check.
 - The tag message records how many consumers passed, how many changed checks were built and evaluated per system, and every consumer left out.
 - One failing consumer refuses the release.
+- A check that needs a new field of `update.json` warns in one release and refuses in the next, because a consumer can state the field only once its pin knows it.
 - A [dormant](rest.md) consumer is named and left out, and the tag message lists it.
 
 ## After the release
