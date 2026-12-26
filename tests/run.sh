@@ -3880,7 +3880,7 @@ SH
 chmod +x "$d/bin/date"
 gate() {
   : >"$d/out"
-  PATH="$d/bin:$PATH" DOW=$1 CADENCE=$2 EVENT=$3 GITHUB_OUTPUT="$d/out" bash "$d/gate.sh" >/dev/null
+  PATH="$d/bin:$PATH" DOW=$1 CADENCE=$2 EVENT=$3 GITHUB_REF_NAME=main DEFAULT_BRANCH=main GITHUB_OUTPUT="$d/out" bash "$d/gate.sh" >/dev/null
   printf '%s %s' "$?" "$(tr '\n' ' ' <"$d/out")"
 }
 check "a daily refresh on a weekday runs and restores the store" "0 run=yes store=restore " "$(gate 3 daily schedule)"
@@ -5744,9 +5744,9 @@ step_body() {
 }
 step_body "Apply the repository's update cadence" "$standard_root/.github/workflows/package-update.yml" >"$d/update-gate.sh"
 step_body "Apply the repository's cadence" "$standard_root/.github/workflows/package-maintenance.yml" >"$d/maintenance-gate.sh"
-gated() {
+gated() { # gated <repo> <event> <update|maintenance> [<branch the run was started on>]
   : >"$d/gate.out"
-  (cd "$d/repos/$1" && CADENCE=daily EVENT=$2 GITHUB_OUTPUT="$d/gate.out" bash "$d/$3-gate.sh" >"$d/gate.log" 2>&1)
+  (cd "$d/repos/$1" && CADENCE=daily EVENT=$2 GITHUB_REF_NAME=${4:-main} DEFAULT_BRANCH=main GITHUB_OUTPUT="$d/gate.out" bash "$d/$3-gate.sh" >"$d/gate.log" 2>&1)
   printf '%s %s' "$?" "$(sed -n 's/^run=//p' "$d/gate.out")"
 }
 for gate in update maintenance; do
@@ -5754,7 +5754,12 @@ for gate in update maintenance; do
   check "and says why" "1" "$(grep -c 'dormant: kept for reference' "$d/gate.log")"
   check "the $gate gate runs a dormant repo that a person dispatched" "0 yes" "$(gated asleep workflow_dispatch $gate)"
   check "the $gate gate runs a scheduled run of an active repo" "0 yes" "$(gated awake schedule $gate)"
+  check "the $gate gate stops a run started on another branch, whose work would land on the default one" "1 no 1" \
+    "$(gated awake workflow_dispatch $gate update/foo-1.2) $(grep -c '^::error::this run was started on update/foo-1.2, but it writes to main' "$d/gate.log")"
 done
+check "both gates ask GitHub for the default branch" "2" \
+  "$(cat "$standard_root"/.github/workflows/package-{update,maintenance}.yml | grep -cxF "          DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}")"
+check "and a run its gate stopped files no issue" "1" "$(grep -c "needs.update.result == 'failure' && needs.update.outputs.run != 'no'" "$standard_root/.github/workflows/package-update.yml")"
 check "the Update job has the repo's files before its gate reads them" "checkout first" \
   "$(awk '/^      - uses: actions\/checkout@/ && !seen { print "checkout first"; seen = 1 } /- name: Apply the repository.s update cadence$/ && !seen { print "gate first"; seen = 1 }' "$standard_root/.github/workflows/package-update.yml")"
 check "the Maintenance gate job fetches the one file it reads" "1" \

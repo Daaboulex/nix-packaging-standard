@@ -14,6 +14,7 @@ Four reusable workflows in `.github/workflows/`, called by every repo through it
 - The one exception is `update.sh`, which runs from the standard the repo's lock pins.
 - Only the jobs that push, report or clean up may write to the repo. A job that builds or runs upstream's code holds a token that can only read, and no checkout leaves a token on the disk.
 - Update and Maintenance share one concurrency group, so the two writers of the default branch never push over each other.
+- Both run on the default branch only. Started on another one they stop before any work, because what they build is pushed to the default branch.
 - When someone pushes to the default branch while one of the two builds, nothing is pushed, because the result was verified on the older commit. The run starts once more on the new one (`push-verified.sh`).
 - A scheduled Update or Maintenance run of a [dormant](fleet/rest.md) repo ends at its gate, as on a day the cadence skips.
 - The timeouts, cache sizes and retry delays are in the workflow files and are not repeated here.
