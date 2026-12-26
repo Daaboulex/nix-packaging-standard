@@ -70,6 +70,13 @@
             mode = "gate";
             paths = [ "." ];
           };
+          std.detect.workflows = {
+            mode = "gate";
+            paths = [
+              ".github/workflows"
+              "callers"
+            ];
+          };
 
           std.vm = import ./tests/vm {
             inherit pkgs;
@@ -539,6 +546,24 @@
                 (clean "an excluded file is not read" (
                   on shellBoth "shell" (here "gate" // { exclude = [ "planted.bash" ]; })
                 ))
+                (refused "workflows: a checkout that leaves its token on the disk fails the gate" (on
+                  (fixture "workflows" "planted")
+                  "workflows"
+                  (here "gate")
+                ) "artipacked")
+                (reported "workflows: the same checkout is kept in report mode" (on (fixture "workflows" "planted")
+                  "workflows"
+                  (here "report")
+                ) "artipacked")
+                (refused "workflows: a file that is no workflow fails even in report mode" (on
+                  (fixture "workflows" "broken")
+                  "workflows"
+                  (here "report")
+                ) "failed to load")
+                (clean
+                  "workflows: a pinned action, a job with its own rights and a call to the standard's release branch pass the gate"
+                  (on (fixture "workflows" "control") "workflows" (here "gate"))
+                )
                 (refused "duplicates-cpp: a copy with renamed names and values fails the gate" (on
                   (fixture "duplicates-cpp" "planted")
                   "duplicates-cpp"

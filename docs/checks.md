@@ -81,7 +81,7 @@ A tool starts in the repo that wants it, in that repo's own flake, and moves her
 | Python | `ruff`, `ruff-format`, and detections for types, dead code, coverage and mutation | |
 | Markdown | `rumdl`, `lychee`, `typos`, `check-no-errands` | |
 | TOML | `taplo` | |
-| Workflow files | `actionlint` | |
+| Workflow files | `actionlint`, and `zizmor` as a detection | |
 | C and C++ | `cppcheck` and PMD CPD as detections | No formatter or linter: one repo holds them. |
 | Shader source, Meson build files | | One repo holds them. |
 | TypeScript, JavaScript | | One repo each. |
@@ -108,6 +108,7 @@ perSystem.std.detect.shell = {
 | `std.detect.<name>` | Tool | Finds | Exit on findings | Extra options | Judged leftovers live in |
 |---|---|---|---|---|---|
 | `shell` | shellcheck | quoting faults, unreachable code and functions never called, in `.sh` and `.bash` | 1 |  | a `shellcheck disable` directive at the line |
+| `workflows` | zizmor | workflow files that give a job more rights than it needs, keep a token on the disk, run a value from outside as code, or take an action that is not pinned | 13 14 |  | a `# zizmor: ignore[<audit>]` comment at the line |
 | `duplicates-cpp` | PMD CPD | copied C and C++, also with names and values changed | 4 | `minimumTokens` | `exclude` |
 | `duplicates-python` | PMD CPD | copied Python, exact copies only | 4 | `minimumTokens` | `exclude` |
 | `dead-python` | vulture | functions, classes and variables nothing uses | 3 |  | an allow-list `.py` file under `paths`; `[tool.vulture]` in `pyproject.toml` |
@@ -122,7 +123,7 @@ perSystem.std.detect.shell = {
 | Mode | Passes on | Fails on |
 |---|---|---|
 | `gate` | A clean run | Any finding: the tool's own exit code is the verdict. |
-| `report` | A clean run and the tool's findings code | Any other exit code, so a crash or a timeout is never read as a report. |
+| `report` | A clean run and the tool's findings codes | Any other exit code, so a crash or a timeout is never read as a report. |
 
 Both modes keep the tool's output: build `.#checks.<system>.std-detect-<name>` and read `result/report`.
 
@@ -154,6 +155,7 @@ A green run never implies any of these:
 | Tool | Limit |
 |---|---|
 | shellcheck, cppcheck | A file that does not parse gets the same exit code as a finding, so in report mode a parse failure appears in the report instead of failing the check. |
+| zizmor | The gate holds findings of medium and high severity. The `release` branch of the standard counts as pinned, every other action needs its full commit. It runs without the network, so it does not look up known faults of an action. |
 | shellcheck | It reads a script template as written: a `@placeholder@` that Nix fills in at build time is reported as a constant. |
 | vulture | Anything reached by a decorator, `getattr` or a framework counts as unused until `[tool.vulture]` names it. |
 | mutmut | It exits 0 whatever survives, so `mutation-python` takes `mode = "report"` only. Some survivors are harmless: a change no test could notice. It imports the project with nixpkgs' mutmut, so it fits a project without dependencies. |

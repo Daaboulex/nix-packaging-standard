@@ -1,0 +1,9 @@
+rules:
+  excessive-permissions:
+    ignore:
+      - maintenance.yml
+  unpinned-uses:
+    config:
+      policies:
+        "Daaboulex/nix-packaging-standard/*": ref-pin
+        "*": hash-pin

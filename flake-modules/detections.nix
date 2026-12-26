@@ -9,6 +9,16 @@ let
       options = [ ];
       leftovers = "a `shellcheck disable` directive at the line";
     };
+    workflows = {
+      tool = "zizmor";
+      finds = "workflow files that give a job more rights than it needs, keep a token on the disk, run a value from outside as code, or take an action that is not pinned";
+      findings = [
+        13
+        14
+      ];
+      options = [ ];
+      leftovers = "a `# zizmor: ignore[<audit>]` comment at the line";
+    };
     duplicates-cpp = {
       tool = "PMD CPD";
       finds = "copied C and C++, also with names and values changed";
@@ -71,6 +81,7 @@ let
 
   order = [
     "shell"
+    "workflows"
     "duplicates-cpp"
     "duplicates-python"
     "dead-python"
