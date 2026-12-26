@@ -9,6 +9,7 @@ No package, module or activation step hides a failure.
 | `cmd \|\| true` | Test for the case that may have nothing to do (`[ -e ... ]`) and fail on anything else. |
 | `cmd 2>/dev/null` in front of a failure | Let the error print. |
 | An empty `except` | Catch the one error that is expected. |
+| `ls "$out"/lib/*.so` in a build | `[ -e "$out/lib/foo.so" ]`, or read what `find` prints. The build shell sets `nullglob`, so a pattern without a match vanishes and `ls` succeeds. |
 
 - `std-no-fail-open` refuses the shapes `lib.failOpenPatterns` lists and prints the bad and the good form of each.
 - A line marked `std:fail-open-ok: <reason>` is exempt from those.

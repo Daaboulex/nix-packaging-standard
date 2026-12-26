@@ -16,6 +16,7 @@ Four reusable workflows in `.github/workflows/`, called by every repo through it
 - Update and Maintenance share one concurrency group, so the two writers of the default branch never push over each other.
 - Both run on the default branch only. Started on another one they stop before any work, because what they build is pushed to the default branch.
 - When someone pushes to the default branch while one of the two builds, nothing is pushed, because the result was verified on the older commit. The run starts once more on the new one (`push-verified.sh`).
+- What the two push starts no CI run, because GitHub starts none for a push made with the default `GITHUB_TOKEN`. The run that pushed has built it on every system.
 - A scheduled Update or Maintenance run of a [dormant](fleet/rest.md) repo ends at its gate, as on a day the cadence skips.
 - The timeouts, cache sizes and retry delays are in the workflow files and are not repeated here.
 
@@ -99,6 +100,8 @@ A package whose closure no public cache holds and no free runner can build, such
 - A failed Update also pushes a recovery branch, named in the issue.
 - Once a week the standard's own repo sweeps every consumer (`fleet-watch.yml`) and keeps one issue naming each repo with an open failure issue or a red or missing workflow.
 - A private repo past its included Actions minutes cannot report anything: GitHub starts no job. `fleet-audit` names such a run.
+- A failed lock refresh moved nixpkgs and the standard together. To see which of them broke a check, build that check with one input held at its old commit: `nix build .#checks.<system>.<name> --override-input std github:Daaboulex/nix-packaging-standard/<commit>`.
+- Watch a run with `gh run watch --interval 60`. Its default asks GitHub every three seconds, and a few at once use up the 5000 requests of an hour, after which every `gh` call fails with HTTP 403.
 
 ### Failure classes
 

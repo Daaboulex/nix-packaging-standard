@@ -23,6 +23,25 @@ flake.overlays.default = _final: prev: {
 - Their system carries a second nixpkgs closure for one package.
 - It still evaluates, so nothing reports it.
 
+## Build through it
+
+A check that takes its package from `perSystem` never evaluates the overlay, and the overlay is all a consumer uses.
+Take the flake's own packages from the overlay, and every check runs through it:
+
+```nix
+perSystem =
+  { system, ... }:
+  let
+    pkgs = import inputs.nixpkgs {
+      inherit system;
+      overlays = [ self.overlays.default ];
+    };
+  in
+  {
+    packages.default = pkgs.thing;
+  };
+```
+
 ## The exception
 
 A package the consumer cannot build, such as a prebuilt artifact fetched with this repo's own hashes, may be handed back.

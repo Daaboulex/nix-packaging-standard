@@ -50,6 +50,12 @@ For each consumer:
 
 CI and Maintenance do have a canary: this repo's own CI calls `package-ci.yml` from the same commit on every push, and its own Maintenance calls the local `package-maintenance.yml`.
 
+## Trying a workflow before the release
+
+1. On a branch of the standard, write `github.ref_name` for `github.event.repository.default_branch` in the workflows, so that a run writes to the branch it was started on.
+2. On a branch of one consumer, add a workflow that calls them at that branch of the standard.
+3. Read the runs, and delete both branches.
+
 ## Action pins
 
 - The reusable workflows pin every action by commit, and dependabot bumps them here.
