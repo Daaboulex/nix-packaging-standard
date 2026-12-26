@@ -16,6 +16,8 @@ FIXTURES="$STD/tests/fixtures"
 mkdir -p "$STD/.devshell/work" || exit 1
 WORK="$(mktemp -d "$STD/.devshell/work/tests.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+# why: Nix prints nothing for what it already built, so a test that reads a passing build's output puts this in the build
+this_run="${WORK##*.}"
 export GIT_CEILING_DIRECTORIES="$WORK"
 
 pass=0 fail=0
@@ -5826,7 +5828,7 @@ nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "slow
 check "a program whose window takes longer than it then has to stay up passes" "0" "$?"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "by-session-type" ("printenv XDG_SESSION_TYPE | grep -x wayland && exec " + flower)')" >"$d/session-type.log" 2>&1
 check "a program that picks Wayland by the session type a login sets finds it" "0" "$?"
-nix build --no-link -L --impure --expr "$(started_bare 'pkgs.xeyes + "/bin/xeyes"')" >"$d/x11.log" 2>&1
+nix build --no-link -L --impure --expr "$(started_bare "pkgs.writeShellScript \"xeyes-$this_run\" (\"exec \" + pkgs.xeyes + \"/bin/xeyes\")")" >"$d/x11.log" 2>&1
 check "a program that only speaks X11 finds an X server, and the check says which of the two it took" "0 1" \
   "$? $(grep -c 'weston-.* showed a top-level window on X11 and was still running 5 seconds later' "$d/x11.log")"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "idle" "exec sleep 600"' 5)" >"$d/idle.log" 2>&1
@@ -5925,7 +5927,7 @@ parsed() {
   nix build -L --no-link --impure --expr "$(printf 'let pkgs = import (/. + "%s") { system = builtins.currentSystem; }; in (import (/. + "%s/lib.nix")).commandsParse { inherit pkgs; name = "demo-commands-parse"; program = "demo"; client = %s; scripts = [ (pkgs.writeText "apply" (builtins.readFile (/. + "%s"))) ]; %s }' \
     "$pinned_nixpkgs" "$standard_root" "$2" "$d/$1.commands" "${pattern:-}")" >"$d/$1.log" 2>&1
 }
-parsed takes "$(demo_from "$d/picky.sh")" "  demo set volume 3" "echo done" "demo set mute"
+parsed takes "$(demo_from "$d/picky.sh")" "  demo set volume 3" "echo $this_run" "demo set mute"
 check "a script whose every command the client takes passes, with no daemon to answer" "0 1" \
   "$? $(grep -c '^demo-commands-parse> demo takes all 2 commands$' "$d/takes.log")"
 parsed refuses "$(demo_from "$d/picky.sh")" "demo set volume 3" "demo unset mute"
