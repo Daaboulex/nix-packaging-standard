@@ -27,13 +27,14 @@ USAGE
 built_on=$1
 branch=$2
 retry=$3
+with_token() { git -c credential.helper='!gh auth git-credential' "$@"; }
 
-if git push origin "HEAD:refs/heads/$branch"; then
+if with_token push origin "HEAD:refs/heads/$branch"; then
   echo "pushed=yes" >>"$GITHUB_OUTPUT"
   exit 0
 fi
 
-git fetch origin "$branch"
+with_token fetch origin "$branch"
 now=$(git rev-parse FETCH_HEAD)
 if [ "$now" = "$built_on" ]; then
   echo "push-verified: the push was refused, and $branch still stands at $built_on" >&2

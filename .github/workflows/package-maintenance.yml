@@ -12,8 +12,7 @@ on:
         value: ${{ jobs.gate.outputs.run }}
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 jobs:
   gate:
@@ -25,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: .github/update.json
           sparse-checkout-cone-mode: false
       - name: Apply the repository's cadence
@@ -71,6 +71,8 @@ jobs:
       stopped_class: ${{ steps.stopped.outputs.class }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - &fetch-std
         name: Fetch the standard at the commit that defines this workflow
         env:
@@ -191,6 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
       - *fetch-std
       - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
@@ -263,6 +266,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
       - *fetch-std
       - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
@@ -342,6 +346,9 @@ jobs:
 
   publish:
     needs: [prepare, verify, rehearse]
+    permissions:
+      contents: write
+      issues: write
     if: >-
       !cancelled() && needs.prepare.result == 'success'
       && (needs.verify.result == 'success' || needs.verify.result == 'skipped')
@@ -351,6 +358,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
       - *fetch-std
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -424,11 +432,16 @@ jobs:
 
   report:
     needs: [prepare, verify, rehearse]
+    permissions:
+      contents: write
+      issues: write
     if: always() && (needs.prepare.result == 'failure' || needs.verify.result == 'failure' || needs.rehearse.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - *fetch-std
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -509,6 +522,8 @@ jobs:
 
   cleanup:
     needs: gate
+    permissions:
+      contents: write
     if: needs.gate.outputs.run == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 15
