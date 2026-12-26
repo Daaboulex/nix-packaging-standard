@@ -172,67 +172,6 @@ read_current_rev() {
   fi
 }
 
-# verify_artifact — build .#default and assert the configured artifact exists.
-# Shared by the nix-update shim (standard case) and the full path, so both honor
-# verify.binary / verify.check = elf | wrapper | desktop | eval identically.
-verify_artifact() {
-  local VERIFY_BINARY VERIFY_CHECK FOUND MISSING f
-  local -a VERIFY_ARGS
-  VERIFY_BINARY=$(echo "$CONFIG" | jq -r '.verify.binary // empty')
-  read -ra VERIFY_ARGS <<<"$(echo "$CONFIG" | jq -r '.verify.args // "--version"')"
-  VERIFY_CHECK=$(echo "$CONFIG" | jq -r '.verify.check // empty')
-  if { [ -n "$VERIFY_BINARY" ] || [ "$VERIFY_CHECK" = "elf" ]; } && ! command -v file >/dev/null; then
-    err "Artifact verification reads ELF headers with the 'file' tool, which is not on PATH"
-    output "error_type" "verification-error"
-    exit 1
-  fi
-  nix build .#default
-  if [ -n "$VERIFY_BINARY" ]; then
-    ./result/bin/"$VERIFY_BINARY" "${VERIFY_ARGS[@]}" 2>&1 || {
-      err "Binary verification failed"
-      output "error_type" "verification-error"
-      exit 1
-    }
-    ftype=$(file ./result/bin/"$VERIFY_BINARY" 2>/dev/null || true)
-    if grep -q ELF <<<"$ftype"; then
-      MISSING=$(ldd ./result/bin/"$VERIFY_BINARY" 2>&1 | grep "not found" || true)
-      [ -n "$MISSING" ] && {
-        err "Missing shared libraries: $MISSING"
-        output "error_type" "missing-deps"
-        exit 1
-      }
-    fi
-  elif [ "$VERIFY_CHECK" = "elf" ]; then
-    FOUND=""
-    while IFS= read -r f; do
-      ftype=$(file "$f" 2>/dev/null || true)
-      if grep -q ELF <<<"$ftype"; then
-        FOUND="$f"
-        break
-      fi
-    done < <(find result/bin/ result/lib/ -type f 2>/dev/null)
-    [ -z "$FOUND" ] && {
-      err "No ELF artifact found under result/bin or result/lib"
-      output "error_type" "verification-error"
-      exit 1
-    }
-  elif [ "$VERIFY_CHECK" = "wrapper" ]; then
-    FOUND=$(find result/bin/ \( -type f -o -type l \) 2>/dev/null | head -1 || true)
-    { [ -n "$FOUND" ] && [ -x "$FOUND" ]; } || {
-      err "No executable wrapper found under result/bin"
-      output "error_type" "verification-error"
-      exit 1
-    }
-  elif [ "$VERIFY_CHECK" = "desktop" ]; then
-    if ! FOUND=$(find result/share/applications/ -name "*.desktop") || [ -z "$FOUND" ]; then
-      err "No desktop file found under result/share/applications"
-      output "error_type" "verification-error"
-      exit 1
-    fi
-  fi
-  rm -f result
-}
-
 # --- Read config ---------------------------------------------------------
 if [ ! -f .github/update.json ]; then
   log "No .github/update.json — skipping update"
@@ -320,12 +259,6 @@ fi
 if [ "$TRACK_ONLY" = "true" ]; then
   refuse_unread "a trackOnly repo builds nothing" trackOnly trackFile trackKey \
     upstream.owner upstream.repo upstream.branch upstream.host upstream.project upstream.url
-fi
-if jq -e '.verify | (.binary != null and .check != null) or (.binary == null and .args != null)' <<<"$CONFIG" >/dev/null; then
-  err "verify.check is read only without verify.binary, and verify.args only with it. Delete the one that is not read."
-  output "updated" "false"
-  output "error_type" "config-error"
-  exit 1
 fi
 
 # --- Hash-config validation ---------------------------------------------
@@ -421,7 +354,7 @@ if [ -n "$LEDGER" ] && [ "$UPSTREAM_TYPE" != "github-commit" ]; then
 fi
 if [ "$VERSION_SCHEME" = "unstable-date" ] || [ "$VERSION_SCHEME" = "rev-only" ]; then
   case "$UPSTREAM_TYPE" in
-  github-commit | gitlab-commit | gitea-commit | git-ls-remote) ;;
+  github-commit | git-ls-remote) ;;
   *)
     err "versionScheme '$VERSION_SCHEME' requires a commit-tracked upstream type; upstream.type is '$UPSTREAM_TYPE'"
     output "updated" "false"
@@ -541,13 +474,12 @@ if [ -z "$VARIANT_ASSETS" ] && [ "$TRACK_ONLY" != "true" ] &&
   if ! check_suite; then
     exit 1
   fi
-  log "Step 2/2: nix build + artifact verification"
+  log "Step 2/2: nix build"
   if ! nix build .#default --no-link --print-build-logs --keep-going 2>&1; then
     err "Build failed"
     output "error_type" "build-error"
     exit 1
   fi
-  verify_artifact
   if [ "$MODE" = rehearse ] && ! rehearsal_matches_commit "$PINNED"; then
     exit 1
   fi
@@ -727,38 +659,6 @@ gitlab-tag)
   output "upstream_url" "https://$HOST/$PROJECT/-/releases/$LATEST_TAG"
   ;;
 
-gitlab-commit)
-  HOST=$(echo "$CONFIG" | jq -r '.upstream.host // "gitlab.com"')
-  PROJECT=$(echo "$CONFIG" | jq -r '.upstream.project')
-  ENCODED="${PROJECT//\//%2F}"
-  BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
-  LATEST_COMMIT=$(fetch_latest "curl -sSfL 'https://$HOST/api/v4/projects/$ENCODED/repository/branches/$BRANCH' | jq -r '.commit.id'") || {
-    warn "Failed to fetch from GitLab $PROJECT"
-    output "updated" "false"
-    exit 2
-  }
-  LATEST_VERSION="${LATEST_COMMIT:0:7}"
-  FULL_REV="$LATEST_COMMIT"
-  COMMIT_REPO="https://$HOST/$PROJECT.git"
-  output "upstream_url" "https://$HOST/$PROJECT/-/commit/$LATEST_COMMIT"
-  ;;
-
-gitea-commit)
-  HOST=$(echo "$CONFIG" | jq -r '.upstream.host')
-  OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
-  REPO=$(echo "$CONFIG" | jq -r '.upstream.repo')
-  BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
-  LATEST_COMMIT=$(fetch_latest "curl -sSfL 'https://$HOST/api/v1/repos/$OWNER/$REPO/branches/$BRANCH' | jq -r '.commit.id'") || {
-    warn "Failed to fetch from Gitea $HOST/$OWNER/$REPO"
-    output "updated" "false"
-    exit 2
-  }
-  LATEST_VERSION="${LATEST_COMMIT:0:7}"
-  FULL_REV="$LATEST_COMMIT"
-  COMMIT_REPO="https://$HOST/$OWNER/$REPO.git"
-  output "upstream_url" "https://$HOST/$OWNER/$REPO/commit/$LATEST_COMMIT"
-  ;;
-
 git-ls-remote)
   URL=$(echo "$CONFIG" | jq -r '.upstream.url')
   BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
@@ -874,9 +774,8 @@ fi
 # is not orderable by builtins.compareVersions. "unstable-date" instead
 # writes "<base>-unstable-<YYYY-MM-DD>" (the nixpkgs VCS-snapshot
 # convention). The base is upstream's newest tagFilter-matching tag, refetched
-# on every bump for a github-commit or git-ls-remote upstream, so a new release
-# cannot leave it understating the snapshot; update.json `versionBase` is the
-# fallback for a tagless upstream, and for a type that cannot list tags.
+# on every bump, so a new release cannot leave it understating the snapshot;
+# update.json `versionBase` is the fallback for a tagless upstream.
 # why: two commits of one day share a version string, so the rev decides whether upstream moved
 if [ "$VERSION_SCHEME" = "unstable-date" ] && [ "$MODE" != rehearse ]; then
   CURRENT_REV=$(read_current_rev)
@@ -1286,12 +1185,12 @@ fi
 heal_fixes || exit 1
 
 # --- Verification chain --------------------------------------------------
-log "Step 1/3: nix flake check"
+log "Step 1/2: nix flake check"
 if ! check_suite; then
   exit 1
 fi
 
-log "Step 2/3: nix build (clean)"
+log "Step 2/2: nix build"
 # --keep-going: enumerate EVERY failing dependency in one run instead of
 # fail-fast one-at-a-time (a rolling nixpkgs can break several deps at once;
 # serial discovery costs one full round-trip per dep).
@@ -1300,9 +1199,6 @@ if ! nix build .#default --no-link --print-build-logs --keep-going 2>&1; then
   output "error_type" "build-error"
   exit 1
 fi
-
-log "Step 3/3: artifact verification"
-verify_artifact
 
 if [ "$MODE" = rehearse ] && ! rehearsal_matches_commit "${CURRENT_VERSION:-$(read_current_rev)}"; then
   exit 1

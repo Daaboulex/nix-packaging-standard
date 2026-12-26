@@ -59,6 +59,17 @@ The fleet is what GitHub holds, not what happens to be cloned.
 
 It also lists each package CI never builds, so green is not read as that build working. This fails nothing.
 
+## Reviewing one repo by hand
+
+Every open issue, failed run and finding gets one class, with its evidence:
+
+| Class | Where it is settled |
+|---|---|
+| Handled by the standard | Nowhere, it is done. |
+| A gap in the standard | Here, so every repo gets it. |
+| Upstream | An issue labelled `upstream` in the repo. |
+| The repo's own | In the repo. |
+
 ## What it checks on GitHub
 
 - Issues are enabled.

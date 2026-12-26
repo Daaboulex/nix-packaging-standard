@@ -10,8 +10,7 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
   "topics": ["nix", "nixos", "flake", "ripgrep"],
   "upstream": { "type": "github-release", "owner": "BurntSushi", "repo": "ripgrep" },
   "packageFile": "package.nix",
-  "hashes": ["hash", "cargoHash"],
-  "verify": { "binary": "rg", "args": "--version" }
+  "hashes": ["hash", "cargoHash"]
 }
 ```
 
@@ -40,7 +39,6 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 | `variantAssets` | | The mode for a release with one asset per variant. Excludes `hashes`. |
 | `pythonRequirements` | | See [Python packages](packaging/python.md). |
 | `trackOnly`, `trackFile`, `trackKey` | `false`, `upstream-version.json`, `commit` | The hand-mirrored mode. See below. |
-| `verify` | `check` is `eval` | What proves an update. See below. |
 
 ## `upstream`
 
@@ -49,8 +47,6 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 | `github-release`, `github-tag` | `owner`, `repo` | `tagFilter` |
 | `github-commit` | `owner`, `repo` | `branch`, `tagFilter` |
 | `gitlab-tag` | `project` | `host` |
-| `gitlab-commit` | `project` | `host`, `branch` |
-| `gitea-commit` | `host`, `owner`, `repo` | `branch` |
 | `git-ls-remote` | `url` | `branch`, `tagFilter` |
 | `custom` | | |
 | `none` | | `owner`, `repo` when the repo is your own software |
@@ -72,7 +68,7 @@ For commit-tracked types. Both schemes other than `literal` compare by `rev`.
 | `unstable-date` | `<base>-unstable-<YYYY-MM-DD>`, the nixpkgs convention for a snapshot. `<base>` is upstream's newest tag matching `tagFilter`, fetched again on every bump, and the day is the one upstream committed the snapshot on. |
 | `rev-only` | The `rev`, its hash and date, and leaves the version string alone. For a package whose version is upstream's self-reported value. |
 
-- `versionBase` is read only when upstream publishes no matching tag, or the type has no tag lookup (`gitlab-commit`, `gitea-commit`).
+- `versionBase` is read only when upstream publishes no matching tag.
 - A `git-ls-remote` upstream carries no tag dates, so its base is the highest numeric tag.
 - With no tag and no `versionBase`, the base is the current version without its `-unstable-` suffix.
 - A tag fetch that errors fails the run. It never falls back to a base that may be stale.
@@ -134,16 +130,3 @@ A `files` object in the track file is the file ledger. It needs `github-commit`.
 
 - The issue names each file with its decision and shows the start of its difference.
 - A run that finds upstream unchanged checks that the ledger lists exactly the files upstream has, and fails as `config-error` naming each difference.
-
-## `verify`
-
-The updater reads it, so a repo of type `none` or `custom` and a `trackOnly` one have none.
-
-| Field | Meaning |
-|---|---|
-| `check` | `eval`: evaluation and a clean build are the whole verification. `elf`, `wrapper`, `desktop`: the named artifact must also exist under `result/`. |
-| `binary`, `args` | Run a built binary under `result/bin`. It takes the place of `check`. |
-
-- A build that lacks the artifact fails the update as `verification-error`.
-- A verified binary that misses a shared library fails as `missing-deps`.
-- The binary runs on a CI runner, which has no GPU and no display. A verification is proven by dispatching the Update workflow once before it is called done.

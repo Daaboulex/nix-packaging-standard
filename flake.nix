@@ -1427,7 +1427,9 @@
                 printf '%s' "$STUB_DECLARED"
                 STUB
                 chmod +x bin/nix
-                export PATH="$PWD/bin:$PATH" STUB_FAIL=
+                printf 'NAME="Ubuntu"\nVERSION_ID="42.04"\nID=ubuntu\n' > ubuntu
+                printf 'NAME=NixOS\nVERSION_ID="42.04"\nID=nixos\n' > other
+                export PATH="$PWD/bin:$PATH" STUB_FAIL= OS_RELEASE="$PWD/ubuntu"
                 bad=0
                 expect() {
                   local got
@@ -1451,12 +1453,13 @@
                     echo "  ok   $1"
                   fi
                 }
-                expect "both systems name both runners" '["aarch64-linux","x86_64-linux"]' "" '["ubuntu-24.04-arm","ubuntu-latest"]'
-                expect "the system already built is left out" '["aarch64-linux","x86_64-linux"]' x86_64-linux '["ubuntu-24.04-arm"]'
+                expect "the ARM runner has the version of the machine that names it" '["aarch64-linux","x86_64-linux"]' "" '["ubuntu-42.04-arm","ubuntu-latest"]'
+                expect "the system already built is left out" '["aarch64-linux","x86_64-linux"]' x86_64-linux '["ubuntu-42.04-arm"]'
                 expect "nothing left to build is an empty list" '["x86_64-linux"]' x86_64-linux '[]'
                 refuse "a system no runner builds is refused" '["riscv64-linux"]' ""
                 refuse "a flake with checks on no system is refused" '[]' ""
                 refuse "an evaluation error is refused" '["x86_64-linux"]' 1
+                OS_RELEASE="$PWD/other" refuse "a machine that is no Ubuntu is refused" '["aarch64-linux"]' ""
                 [ "$bad" = 0 ] || exit 1
                 touch "$out"
               '';

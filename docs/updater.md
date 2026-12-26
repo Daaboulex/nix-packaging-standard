@@ -26,7 +26,7 @@ Written to `$GITHUB_OUTPUT`, or to standard output without one.
 | `updated` | `true` when the tree was rewritten. |
 | `old_version`, `new_version` | The version before and after. |
 | `package_name`, `upstream_url` | For the commit and the issue. |
-| `error_type` | The failure class on exit 1: `config-error`, `version-read`, `version-write`, `no-matching-tag`, `upstream-moved`, `hash-extraction`, `missing-deps`, `eval-error`, `build-error`, `verification-error`, `updater-error`, `upstream-rerelease-hash-mismatch`, or `remirror-needed` for a hand-mirrored repo. |
+| `error_type` | The failure class on exit 1: `config-error`, `version-read`, `version-write`, `no-matching-tag`, `upstream-moved`, `hash-extraction`, `eval-error`, `build-error`, `updater-error`, `upstream-rerelease-hash-mismatch`, or `remirror-needed` for a hand-mirrored repo. |
 | `auto_added` | The Python requirements the run added. |
 | `pinned`, `variants` | The version a major rollover pinned, and the number of variants written. |
 
@@ -58,8 +58,7 @@ Maintenance rehearses the update on its cadence, so an updater that broke shows 
 
 1. The updater's own checks of the config.
 2. `nix flake check --keep-going --no-eval-cache`, so one red run names every failing check.
-3. The build of the default package.
-4. The verification `verify` declares.
-5. The build on every other system the flake declares, in the workflow.
+3. The build of the default package, with [the check that its program starts](packaging/testing.md#a-program-that-starts).
+4. The build on every other system the flake declares, in the workflow.
 
 A custom updater gates a bump on the full `nix flake check`, never on `--no-build`, which evaluates every check and runs none. `fleet-audit` fails one that does.

@@ -66,6 +66,7 @@ Some tools write beside the code and cannot be told otherwise: meson's `subproje
 
 - Outside the shell the home may hold the hook tool's own state, `.cache/prek`, and nothing else.
 - It does not run a repo's tests: no one command runs them in every repo. The checks of a flake build in the Nix sandbox, which cannot write into the clone.
+- A test that gives a program an empty home sets `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` with `HOME`. In a session that exports the three, the program writes to the real home otherwise.
 
 ## The dev shell
 

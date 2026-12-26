@@ -9,6 +9,7 @@ Each rule names what enforces it; a rule with no check is read by a person.
 |---|---|---|
 | Branches | `main`, and no other. `testing` is allowed while a release is out and the next one is in work; CI runs on it as on `main`. | `fleet-audit` |
 | Update branches | An `update/*` branch whose head is older than 30 days is deleted. | Maintenance |
+| Outside pull requests | An accepted one lands so that GitHub shows it as merged, with the contributor as author. | A person |
 | Dependabot | A consumer carries no `.github/dependabot.yml`: its callers pin no action, and the actions the standard's workflows pin are bumped here. | `fleet-audit` |
 | Issues | GitHub Issues stay enabled, because Update and Maintenance report a failure by filing one. | `fleet-audit` |
 | Rule files | `AGENTS.md` and `CONTRIBUTING.md` begin with the standard's text from `heads/` and keep the repo's own rules under `## This project`. | `std-rule-files` |
@@ -81,6 +82,9 @@ The check runs three times, because a name is kept out before it is public or no
 | In CI | `scripts/check-commit-messages-ci.sh` | Every commit of the push or pull request the default branch does not hold |
 
 By hand: `nix run .#std-check-commit-messages -- <base> <head>`.
+
+GitHub holds the CI of a first pull request from outside back until the run is approved.
+Run the check by hand over its commits before merging: a contributor's own email address fails it and leaves `main` red.
 
 ### Private names
 

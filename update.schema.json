@@ -73,8 +73,6 @@
             "github-tag",
             "github-commit",
             "gitlab-tag",
-            "gitlab-commit",
-            "gitea-commit",
             "git-ls-remote",
             "none",
             "custom"
@@ -138,35 +136,13 @@
             ],
             "properties": {
               "type": {
-                "enum": [
-                  "gitlab-tag",
-                  "gitlab-commit"
-                ]
+                "const": "gitlab-tag"
               }
             }
           },
           "then": {
             "required": [
               "project"
-            ]
-          }
-        },
-        {
-          "if": {
-            "required": [
-              "type"
-            ],
-            "properties": {
-              "type": {
-                "const": "gitea-commit"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "host",
-              "owner",
-              "repo"
             ]
           }
         },
@@ -234,7 +210,7 @@
     },
     "versionBase": {
       "type": "string",
-      "description": "FALLBACK base version prefix for versionScheme 'unstable-date' (e.g. '2.0.0'). The base is normally upstream's newest tagFilter-matching tag, refetched on every bump, so an upstream release cannot leave it understating the snapshot; this value is read only when upstream publishes no matching tag, or for a commit-tracked type with no tag lookup (gitlab-commit, gitea-commit); a git-ls-remote upstream takes its highest numeric tag. With neither, the base is derived by stripping any '-unstable-*' suffix from the current version."
+      "description": "FALLBACK base version prefix for versionScheme 'unstable-date' (e.g. '2.0.0'). The base is normally upstream's newest tagFilter-matching tag, refetched on every bump, so an upstream release cannot leave it understating the snapshot; this value is read only when upstream publishes no matching tag; a git-ls-remote upstream takes its highest numeric tag. With neither, the base is derived by stripping any '-unstable-*' suffix from the current version."
     },
     "trackOnly": {
       "type": "boolean",
@@ -310,32 +286,8 @@
       }
     },
     "verify": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "binary": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Binary under result/bin to run; null to skip."
-        },
-        "args": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "check": {
-          "enum": [
-            "elf",
-            "wrapper",
-            "desktop",
-            "eval"
-          ],
-          "description": "Artifact check when no binary is run. 'eval': eval + clean build are the verification, no artifact-shape assertion (also the behavior when omitted). 'elf'/'wrapper'/'desktop': additionally assert the named artifact exists under result/."
-        }
-      }
+      "deprecated": true,
+      "description": "Nothing reads it any more. Delete it: a package proves its program itself, with nixpkgs' versionCheckHook."
     },
     "pythonRequirements": {
       "type": "object",

@@ -16,6 +16,8 @@ FIXTURES="$STD/tests/fixtures"
 mkdir -p "$STD/.devshell/work" || exit 1
 WORK="$(mktemp -d "$STD/.devshell/work/tests.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+# why: Nix prints nothing for what it already built, so a test that reads a passing build's output puts this in the build
+this_run="${WORK##*.}"
 export GIT_CEILING_DIRECTORIES="$WORK"
 
 pass=0 fail=0
@@ -188,7 +190,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }
+  "packageFile": "version.json", "hashes": [] }
 JSON
 printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
 STUB_CURL_FILE="$STD/tests/fixtures/mullvad-releases.json" run_update "$d"
@@ -340,7 +342,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
   "packageFile": "version.json", "versionScheme": "rev-only",
-  "hashes": [ { "field": "hash", "file": "version.json" } ], "verify": {} }
+  "hashes": [ { "field": "hash", "file": "version.json" } ] }
 JSON
 cat >"$d/version.json" <<'JSON'
 {
@@ -365,48 +367,23 @@ check "JSON-resident hash written" "$NEWHASH" "$(jq -r .hash "$d/version.json")"
 check "new_version is short rev" "${UPSTREAM_REV:0:7}" "$(get "$d" new_version)"
 check "the date beside the rev is the commit's day" "$UPSTREAM_DAY" "$(jq -r .date "$d/version.json")"
 
-# ---- Test 4: elf verify is robust to multi-output / non-ELF-first layout ---
-# Regression for vfio-stealth-nix #5. The verify must SCAN for a real ELF, not
-# demand that the first executable be one. qemu is multi-output and ships a
-# non-ELF qemu-ga; the broken per-repo check did `find result/bin | head -1`
-# and failed on it. Here bin/ holds only a non-ELF wrapper and the real ELF
-# lives in lib/, so a correct scan must look past bin/'s first entry. `result`
-# is a symlink (as `nix build` makes it) so the trailing `rm -f result` works,
-# and both bin/ and lib/ exist so the scan's `find` doesn't error on a missing
-# dir under set -e.
-echo "Test 4: elf verify finds the ELF past a non-ELF bin entry"
+echo "Test 4: the updater builds what it updated and runs none of it"
 d="$WORK/t4"
-mkdir -p "$d/.github" "$d/_out/bin" "$d/_out/lib"
+mkdir -p "$d/.github" "$d/_out/bin"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
   "packageFile": "version.json", "versionScheme": "rev-only",
-  "hashes": [], "verify": { "check": "elf" } }
+  "hashes": [], "verify": { "binary": "x", "args": "--version" } }
 JSON
 printf '{ "rev": "old0000000000000000000000000000000000000a", "version": "1.0", "date": "x" }\n' >"$d/version.json"
-printf '#!/bin/sh\necho wrapper\n' >"$d/_out/bin/qemu-ga" # non-ELF, scanned first
-printf '\177ELF\002\001\001\0' >"$d/_out/lib/libqemu.so"  # real ELF magic, in lib/
-chmod +x "$d/_out/bin/qemu-ga"
-ln -s _out "$d/result" # nix build => symlink, not a dir
-: >"$d/.nixflag"       # make the nix-build stub succeed
-STUB_GIT_REV="$UPSTREAM_REV" run_update "$d"
-check "elf verify passes (exit 0)" "0" "$RC"
-check "update recorded" "true" "$(get "$d" updated)"
-check "no verification-error" "" "$(get "$d" error_type)"
-
-# ---- Test 4b: elf verify fails cleanly when NO ELF exists anywhere ---------
-echo "Test 4b: elf verify fails when no ELF artifact is present"
-d="$WORK/t4b"
-mkdir -p "$d/.github" "$d/_out/bin" "$d/_out/lib"
-cp "$WORK/t4/.github/update.json" "$d/.github/update.json"
-printf '{ "rev": "old0000000000000000000000000000000000000a", "version": "1.0", "date": "x" }\n' >"$d/version.json"
-printf '#!/bin/sh\necho only-a-script\n' >"$d/_out/bin/qemu-ga" # non-ELF; lib/ stays empty
-chmod +x "$d/_out/bin/qemu-ga"
+printf '#!/usr/bin/env bash\ntouch "%s/ran"\n' "$d" >"$d/_out/bin/x"
+chmod +x "$d/_out/bin/x"
 ln -s _out "$d/result"
 : >"$d/.nixflag"
 STUB_GIT_REV="$UPSTREAM_REV" run_update "$d"
-check "no-ELF exits 1" "1" "$RC"
-check "error_type verification-error" "verification-error" "$(get "$d" error_type)"
+check "an update of a repo that still sets verify passes" "0 true" "$RC $(get "$d" updated)"
+check "and the new program never ran on the runner" "no" "$([ -e "$d/ran" ] && echo yes || echo no)"
 
 # ---- Test 5: first-party convention (none + self owner) is a clean no-op ----
 # Owner-authored software declares upstream {type:none, owner:<self>}: the repo
@@ -600,7 +577,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" },
+  "packageFile": "version.json", "hashes": [],
   "pythonRequirements": { "file": "requirements.txt", "envFile": "env.nix", "ignore": ["skipme"] } }
 JSON
 printf '{ "version": "2026.1", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
@@ -994,7 +971,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "package.nix", "hashes": [ "hashX64", "hashArm64" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hashX64", "hashArm64" ] }
 JSON
 printf 'version = "2026.1";\nhashX64 = "sha256-a";\nhashArm64 = "sha256-b";\n' >"$d/package.nix"
 STUB_CURL_FILE="$STD/tests/fixtures/mullvad-releases.json" run_update "$d"
@@ -1009,7 +986,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
   "packageFile": "version.json",
-  "hashes": [ "hash", "cargoHash", "vendorHash", "npmDepsHash" ], "verify": { "check": "eval" } }
+  "hashes": [ "hash", "cargoHash", "vendorHash", "npmDepsHash" ] }
 JSON
 printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
 STUB_CURL_FILE="$STD/tests/fixtures/mullvad-releases.json" run_update "$d"
@@ -1022,7 +999,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "package.nix", "hashes": [ "hash" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash" ] }
 JSON
 printf 'version = "2026.1";\nhash = "sha256-a";\n' >"$d/package.nix"
 printf 'hash = "sha256-b";\n' >"$d/wheel.nix"
@@ -1042,7 +1019,7 @@ cat >"$d/.github/update.json" <<'JSON'
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^GE-Proton" },
   "packageFile": "package.nix", "versionFile": "sources.nix",
   "variantAssets": { "sourceFile": "sources.nix", "assetPrefix": "", "assetSuffix": ".tar.gz" },
-  "hashes": [ "hashX64" ], "verify": { "check": "eval" } }
+  "hashes": [ "hashX64" ] }
 JSON
 printf '{\n  version = "GE-Proton11-1";\n}\n' >"$d/sources.nix"
 STUB_CURL_FILE="$STD/tests/fixtures/ge-releases.json" run_update "$d"
@@ -1058,7 +1035,7 @@ cat >"$d/.github/update.json" <<'JSON'
   "packageFile": "package.nix", "versionFile": "sources.nix",
   "variantAssets": { "sourceFile": "sources.nix", "assetPrefix": "",
                      "assetSuffix": ".tar.gz", "defaultVariant": "x86_64" },
-  "hashes": [], "verify": { "check": "eval" } }
+  "hashes": [] }
 JSON
 cat >"$d/sources.nix" <<'NIX'
 {
@@ -1206,7 +1183,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-tag", "owner": "o", "repo": "r", "tagFilter": "-wine$" },
   "packageFile": "package.nix", "versionAttr": "tag",
-  "hashes": [], "verify": { "check": "eval" } }
+  "hashes": [] }
 JSON
 printf 'tag = "cachyos-10.0-20260425-wine";\n' >"$d/package.nix"
 jq -nc '[range(100) | {name: "experimental-\(.)"}]' >"$d/pages/page1.json"
@@ -1253,7 +1230,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
-  "packageFile": "package.nix", "hashes": [ "hash" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash" ] }
 JSON
 printf '{\n  version = "1.0.0";\n  hash = "sha256-old";\n}\n' >"$d/package.nix"
 cat >"$BIN/fake-nix-update" <<'SH'
@@ -1305,7 +1282,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
-  "packageFile": "flake.nix", "hashes": [ "hash" ], "verify": { "check": "eval" } }
+  "packageFile": "flake.nix", "hashes": [ "hash" ] }
 JSON
 printf '{\n  version = "1.0.0";\n  hash = "sha256-old";\n}\n' >"$d/flake.nix"
 printf '{ version, src }: { inherit version src; }\n' >"$d/package.nix"
@@ -1333,8 +1310,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
-  "packageFile": "package.nix", "hashes": [ "hash", "npmDepsHash" ], "subpackages": [ "ui", "docs" ],
-  "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash", "npmDepsHash" ], "subpackages": [ "ui", "docs" ] }
 JSON
 printf '{\n  version = "1.0.0";\n  hash = "sha256-old";\n  npmDepsHash = "sha256-old";\n}\n' >"$d/package.nix"
 cat >"$BIN/fake-nix-update-args" <<'SH'
@@ -1387,7 +1363,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-commit", "owner": "o", "repo": "r", "branch": "main" },
   "versionScheme": "unstable-date", "versionBase": "1.1.1",
-  "packageFile": "package.nix", "hashes": [], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [] }
 JSON
 printf '{\n  version = "1.1.1-unstable-2026-08-01";\n  rev = "old1111111111111111111111111111111111111";\n}\n' >"$d/package.nix"
 printf '{ "sha": "%s" }\n' "$UPSTREAM_REV" >"$WORK/t18-commit.json"
@@ -1427,7 +1403,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-commit", "owner": "o", "repo": "r", "branch": "main" },
   "versionScheme": "unstable-date", "versionBase": "1.1.1",
-  "versionFile": "version.json", "hashes": [], "verify": { "check": "eval" } }
+  "versionFile": "version.json", "hashes": [] }
 JSON
 printf '{ "version": "1.1.2-unstable-2026-08-01", "rev": "%s", "hash": "sha256-x", "date": "2026-08-01" }\n' "$UPSTREAM_REV" >"$d/version.json"
 before="$(cat "$d/version.json")"
@@ -1456,7 +1432,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }
+  "packageFile": "version.json", "hashes": [] }
 JSON
 printf '{ "version": "2026.1", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
 : >"$d/.nixflag"
@@ -1535,7 +1511,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x", "versionScheme": "unstable-date", "versionBase": "0.0.1",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
-  "packageFile": "package.nix", "hashes": ["hash"], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": ["hash"] }
 JSON
 cat >"$d/package.nix" <<'NIX'
 { }: { rev = "1111111111111111111111111111111111111111"; version = "0.0.1-unstable-2020-01-01"; hash = "sha256-AAAA"; }
@@ -1563,6 +1539,12 @@ check "the finding names the workflow file" "1" "$(grep -c 'workflows/ci.yml' "$
 printf 'run: |\n  declared=$(nix eval .#x)\n  if [ "$declared" != true ]; then exit 0; fi\n' >"$d/.github/workflows/ci.yml"
 (cd "$d" && git add -A && git commit -qm good && bash "$CHECKER" >"$d/log" 2>&1)
 check "the captured form passes" "0" "$?"
+printf 'if [ ! -e list ] || grep -q missing list; then\n  exit 1\nfi\n' >"$d/either.sh"
+(cd "$d" && git add -A && git commit -qm either && bash "$CHECKER" >"$d/log" 2>&1)
+check "grep -q on a file after || passes, as no producer is cut off" "0 " "$? $(cat "$d/log")"
+printf 'if [ ! -e list ] || cat list | grep -q missing; then\n  exit 1\nfi\n' >"$d/either.sh" # pipefail-safe: the fixture the checker must refuse
+(cd "$d" && git add -A && git commit -qm both && bash "$CHECKER" >"$d/log" 2>&1)
+check "a piped grep -q is refused also where || stands in the same line" "1 1" "$? $(grep -c '^either.sh:1: ' "$d/log")"
 
 if command -v nix >/dev/null 2>&1; then
   echo "Test 23: after-lock-update runs the flake's app and stages only what it rewrote"
@@ -2452,7 +2434,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "umu",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^GE-Proton" },
-  "packageFile": "sources.nix", "hashes": [ "hashX64" ], "verify": { "check": "eval" } }
+  "packageFile": "sources.nix", "hashes": [ "hashX64" ] }
 JSON
 cat >"$d/sources.nix" <<'NIX'
 {
@@ -2493,7 +2475,7 @@ cat >"$d/.github/update.json" <<'JSON'
   "majorPattern": "GE-Proton([0-9]+)-.*",
   "variantAssets": { "sourceFile": "sources.nix", "assetPrefix": "",
                      "assetSuffix": ".tar.gz", "defaultVariant": "x86_64" },
-  "hashes": [], "verify": { "check": "eval" } }
+  "hashes": [] }
 JSON
 cat >"$d/sources.nix" <<'NIX'
 {
@@ -2592,7 +2574,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "umu",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
   "packageFile": "sources.nix", "majorPattern": "GE-Proton([0-9]+)-.*",
-  "hashes": [ "hashX64" ], "verify": { "check": "eval" } }
+  "hashes": [ "hashX64" ] }
 JSON
 cat >"$d/sources.nix" <<'NIX'
 {
@@ -3442,11 +3424,6 @@ check "and pass once it reads them" "rc=0 names=" "$(unread custom-unread)"
 tree_with mirror-verify '{ "package": "x", "upstream": { "type": "github-commit", "owner": "o", "repo": "r" }, "trackOnly": true, "verify": { "check": "eval" } }' \
   upstream-version.json '{ "commit": "aaaaaaa" }'
 check "a trackOnly repo's verify is refused: it builds nothing" "rc=1 names=verify" "$(unread mirror-verify)"
-for pair in '"binary": "x", "check": "elf"' '"binary": null, "args": "--version"'; do
-  tree_with verify-pair '{ "package": "x", '"$release"', "hashes": [], "verify": { '"$pair"' } }' package.nix '{ version = "1.0"; }'
-  validated "$d/verify-pair"
-  check "verify { $pair } is refused: one half is never read" "rc=1 error=config-error calls=0" "$(verdict "$d/verify-pair")"
-done
 
 echo "Test 51: std-update-json runs the updater's own config checks on the repo"
 check "std-update-json runs update.sh --check-config" "1" "$(grep -cF "bash \${../update.sh} --check-config" "$standard_root/flake-modules/base.nix")"
@@ -3514,7 +3491,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "package.nix", "hashes": [ "hash" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash" ] }
 JSON
 pinned_hash="sha256-PINPINPINPINPINPINPINPINPINPINPINPINPINPINA="
 moved_hash="sha256-NEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWA="
@@ -3540,7 +3517,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "package.nix", "hashes": [ "hash", "vendorHash" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash", "vendorHash" ] }
 JSON
 printf '{\n  version = "2026.1";\n  hash = "%s";\n  vendorHash = "sha256-VENDORVENDORVENDORVENDORVENDORVENDORVENDOA=";\n}\n' "$pinned_hash" >"$d/package.nix"
 committed "$d"
@@ -3704,27 +3681,6 @@ printf "error: Cannot build '/nix/store/aaaa-one-src.drv'.\n       Reason: build
 printf "error: hash mismatch in fixed-output derivation '/nix/store/aaaa-one-src.drv':\n" >"$d/moved.log"
 check "a fetch that failed without a known pattern reads source-not-found, and a moved source still reads as its own class" \
   "source-not-found upstream-rerelease-hash-mismatch" "$(classified "$d/unknown.log" "$step_class") $(classified "$d/moved.log" "$step_class")"
-
-echo "Test 57: a desktop verify that finds no desktop file fails the update"
-d="$WORK/t57"
-for build in bare shipped; do
-  mkdir -p "$d/$build/.github" "$d/$build/_out/bin"
-  cat >"$d/$build/.github/update.json" <<'JSON'
-{ "package": "x",
-  "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
-  "packageFile": "version.json", "versionScheme": "rev-only",
-  "hashes": [], "verify": { "binary": null, "args": null, "check": "desktop" } }
-JSON
-  printf '{ "rev": "old0000000000000000000000000000000000000a", "version": "1.0", "date": "x" }\n' >"$d/$build/version.json"
-  ln -s _out "$d/$build/result"
-  : >"$d/$build/.nixflag"
-done
-mkdir -p "$d/shipped/_out/share/applications"
-: >"$d/shipped/_out/share/applications/com.core447.StreamController.desktop"
-STUB_GIT_REV="$UPSTREAM_REV" run_update "$d/bare"
-check "a build with no desktop file fails the update as a verification error" "1 verification-error" "$RC $(get "$d/bare" error_type)"
-STUB_GIT_REV="$UPSTREAM_REV" run_update "$d/shipped"
-check "a build that ships one passes" "0 " "$RC $(get "$d/shipped" error_type)"
 
 echo "Test 58: a failed Maintenance stays named while the days after it ran only the cadence gate"
 d="$WORK/t58"
@@ -3924,7 +3880,7 @@ SH
 chmod +x "$d/bin/date"
 gate() {
   : >"$d/out"
-  PATH="$d/bin:$PATH" DOW=$1 CADENCE=$2 EVENT=$3 GITHUB_OUTPUT="$d/out" bash "$d/gate.sh" >/dev/null
+  PATH="$d/bin:$PATH" DOW=$1 CADENCE=$2 EVENT=$3 GITHUB_REF_NAME=main DEFAULT_BRANCH=main GITHUB_OUTPUT="$d/out" bash "$d/gate.sh" >/dev/null
   printf '%s %s' "$?" "$(tr '\n' ' ' <"$d/out")"
 }
 check "a daily refresh on a weekday runs and restores the store" "0 run=yes store=restore " "$(gate 3 daily schedule)"
@@ -5535,7 +5491,7 @@ for upstream in '"type": "github-release", "owner": "o", "repo": "r", "tagFilter
   kind=$(sed -E 's/.*"type": "([^"]+)".*/\1/' <<<"$upstream")
   d="$WORK/t101-$kind"
   mkdir -p "$d/.github"
-  printf '{ "package": "x", "upstream": { %s }, "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }\n' "$upstream" >"$d/.github/update.json"
+  printf '{ "package": "x", "upstream": { %s }, "packageFile": "version.json", "hashes": [] }\n' "$upstream" >"$d/.github/update.json"
   printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
   : >"$d/args"
   GH_TOKEN=stub-run-token STUB_CURL_ARGS="$d/args" STUB_CURL_STATUS=403 run_update "$d"
@@ -5547,7 +5503,7 @@ for upstream in '"type": "github-release", "owner": "o", "repo": "r", "tagFilter
 done
 d="$WORK/t101-anonymous"
 mkdir -p "$d/.github"
-printf '{ "package": "x", "upstream": { "type": "github-tag", "owner": "o", "repo": "r" }, "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }\n' >"$d/.github/update.json"
+printf '{ "package": "x", "upstream": { "type": "github-tag", "owner": "o", "repo": "r" }, "packageFile": "version.json", "hashes": [] }\n' >"$d/.github/update.json"
 printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
 : >"$d/args"
 (
@@ -5788,9 +5744,9 @@ step_body() {
 }
 step_body "Apply the repository's update cadence" "$standard_root/.github/workflows/package-update.yml" >"$d/update-gate.sh"
 step_body "Apply the repository's cadence" "$standard_root/.github/workflows/package-maintenance.yml" >"$d/maintenance-gate.sh"
-gated() {
+gated() { # gated <repo> <event> <update|maintenance> [<branch the run was started on>]
   : >"$d/gate.out"
-  (cd "$d/repos/$1" && CADENCE=daily EVENT=$2 GITHUB_OUTPUT="$d/gate.out" bash "$d/$3-gate.sh" >"$d/gate.log" 2>&1)
+  (cd "$d/repos/$1" && CADENCE=daily EVENT=$2 GITHUB_REF_NAME=${4:-main} DEFAULT_BRANCH=main GITHUB_OUTPUT="$d/gate.out" bash "$d/$3-gate.sh" >"$d/gate.log" 2>&1)
   printf '%s %s' "$?" "$(sed -n 's/^run=//p' "$d/gate.out")"
 }
 for gate in update maintenance; do
@@ -5798,7 +5754,12 @@ for gate in update maintenance; do
   check "and says why" "1" "$(grep -c 'dormant: kept for reference' "$d/gate.log")"
   check "the $gate gate runs a dormant repo that a person dispatched" "0 yes" "$(gated asleep workflow_dispatch $gate)"
   check "the $gate gate runs a scheduled run of an active repo" "0 yes" "$(gated awake schedule $gate)"
+  check "the $gate gate stops a run started on another branch, whose work would land on the default one" "1 no 1" \
+    "$(gated awake workflow_dispatch $gate update/foo-1.2) $(grep -c '^::error::this run was started on update/foo-1.2, but it writes to main' "$d/gate.log")"
 done
+check "both gates ask GitHub for the default branch" "2" \
+  "$(cat "$standard_root"/.github/workflows/package-{update,maintenance}.yml | grep -cxF "          DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}")"
+check "and a run its gate stopped files no issue" "1" "$(grep -c "needs.update.result == 'failure' && needs.update.outputs.run != 'no'" "$standard_root/.github/workflows/package-update.yml")"
 check "the Update job has the repo's files before its gate reads them" "checkout first" \
   "$(awk '/^      - uses: actions\/checkout@/ && !seen { print "checkout first"; seen = 1 } /- name: Apply the repository.s update cadence$/ && !seen { print "gate first"; seen = 1 }' "$standard_root/.github/workflows/package-update.yml")"
 check "the Maintenance gate job fetches the one file it reads" "1" \
@@ -5820,7 +5781,7 @@ nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "slow
 check "a program whose window takes longer than it then has to stay up passes" "0" "$?"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "by-session-type" ("printenv XDG_SESSION_TYPE | grep -x wayland && exec " + flower)')" >"$d/session-type.log" 2>&1
 check "a program that picks Wayland by the session type a login sets finds it" "0" "$?"
-nix build --no-link -L --impure --expr "$(started_bare 'pkgs.xeyes + "/bin/xeyes"')" >"$d/x11.log" 2>&1
+nix build --no-link -L --impure --expr "$(started_bare "pkgs.writeShellScript \"xeyes-$this_run\" (\"exec \" + pkgs.xeyes + \"/bin/xeyes\")")" >"$d/x11.log" 2>&1
 check "a program that only speaks X11 finds an X server, and the check says which of the two it took" "0 1" \
   "$? $(grep -c 'weston-.* showed a top-level window on X11 and was still running 5 seconds later' "$d/x11.log")"
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "idle" "exec sleep 600"' 5)" >"$d/idle.log" 2>&1
@@ -5919,7 +5880,7 @@ parsed() {
   nix build -L --no-link --impure --expr "$(printf 'let pkgs = import (/. + "%s") { system = builtins.currentSystem; }; in (import (/. + "%s/lib.nix")).commandsParse { inherit pkgs; name = "demo-commands-parse"; program = "demo"; client = %s; scripts = [ (pkgs.writeText "apply" (builtins.readFile (/. + "%s"))) ]; %s }' \
     "$pinned_nixpkgs" "$standard_root" "$2" "$d/$1.commands" "${pattern:-}")" >"$d/$1.log" 2>&1
 }
-parsed takes "$(demo_from "$d/picky.sh")" "  demo set volume 3" "echo done" "demo set mute"
+parsed takes "$(demo_from "$d/picky.sh")" "  demo set volume 3" "echo $this_run" "demo set mute"
 check "a script whose every command the client takes passes, with no daemon to answer" "0 1" \
   "$? $(grep -c '^demo-commands-parse> demo takes all 2 commands$' "$d/takes.log")"
 parsed refuses "$(demo_from "$d/picky.sh")" "demo set volume 3" "demo unset mute"
@@ -6037,19 +5998,18 @@ push_onto() { # push_onto <stands-still|moved|refuses> <event that started the r
 on_main() { git -C "$d/origin" log -1 --format=%s main; }
 push_onto stands-still schedule
 check "a branch that stood still gets the commit, and nothing is dispatched" "0 verified pushed=yes 0" \
-  "$? $(on_main) $(cat "$d/out") $(grep -c '^api ' "$d/calls")"
-check "git asks gh for the token, which is on no disk" "auth setup-git" "$(head -n 1 "$d/calls")"
+  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
 push_onto moved schedule
 check "a branch that moved keeps what was pushed, and the run starts once more" \
   "0 pushed meanwhile pushed=no api repos/owner/repo/dispatches -f event_type=update-retry" \
-  "$? $(on_main) $(cat "$d/out") $(grep '^api ' "$d/calls")"
+  "$? $(on_main) $(cat "$d/out") $(cat "$d/calls")"
 check "the run says so" "1" "$(grep -c '^::notice::main moved from .* to .* while this run built' "$d/log")"
 push_onto moved repository_dispatch
 check "a retry that meets another push leaves the work to the next scheduled run" "0 pushed meanwhile pushed=no 0" \
-  "$? $(on_main) $(cat "$d/out") $(grep -c '^api ' "$d/calls")"
+  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
 push_onto refuses schedule
 check "a push refused on a branch that stood still fails the run" "1 base  0" \
-  "$? $(on_main) $(cat "$d/out") $(grep -c '^api ' "$d/calls")"
+  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
 for called in "package-update.yml update-retry" "package-maintenance.yml maintenance-retry"; do
   read -r workflow retry <<<"$called"
   check "$workflow pushes through it, and closes no issue when nothing was pushed" "1 1 0" \
@@ -6121,6 +6081,12 @@ check "no job of the shipped workflows does either" "read them all" "$(judged "$
 check "and the jobs that write are the ones that publish or report" \
   "package-maintenance.yml: publish publishes package-maintenance.yml: report publishes package-update.yml: finish publishes" \
   "$(sort "$d/publish.log" | paste -sd ' ')"
+check "every job runs on ubuntu-latest or on a runner declared-runners.sh names" "" \
+  "$(grep -hE '^ +runs-on: ' "$standard_root"/.github/workflows/*.yml | grep -vE 'runs-on: (ubuntu-latest|\$\{\{ matrix\.os \}\})$')"
+without_token() { grep -hE ' push (-f )?origin ' "$@" | grep -vE "git-credential' push |with_token push "; }
+check "whatever pushes asks gh for the token" "" "$(without_token "$standard_root"/.github/workflows/*.yml "$standard_root/push-verified.sh")"
+printf 'git push origin main\ngit -c user.name=x push -f origin main\n' >"$d/bare.sh"
+check "and a push that does not is found" "2" "$(without_token "$d/bare.sh" | wc -l)"
 sed 's/^  contents: read$/  contents: write/' "$standard_root/.github/workflows/package-update.yml" >"$d/wide.yml"
 check "a write permission for the whole workflow is seen in the jobs that build" "wide.yml: update installs Nix and may write wide.yml: verify installs Nix and may write" \
   "$(judged "$d/wide.yml" | head -n 1)"

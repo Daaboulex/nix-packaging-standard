@@ -14,7 +14,9 @@ Four reusable workflows in `.github/workflows/`, called by every repo through it
 - The one exception is `update.sh`, which runs from the standard the repo's lock pins.
 - Only the jobs that push, report or clean up may write to the repo. A job that builds or runs upstream's code holds a token that can only read, and no checkout leaves a token on the disk.
 - Update and Maintenance share one concurrency group, so the two writers of the default branch never push over each other.
+- Both run on the default branch only. Started on another one they stop before any work, because what they build is pushed to the default branch.
 - When someone pushes to the default branch while one of the two builds, nothing is pushed, because the result was verified on the older commit. The run starts once more on the new one (`push-verified.sh`).
+- What the two push starts no CI run, because GitHub starts none for a push made with the default `GITHUB_TOKEN`. The run that pushed has built it on every system.
 - A scheduled Update or Maintenance run of a [dormant](fleet/rest.md) repo ends at its gate, as on a day the cadence skips.
 - The timeouts, cache sizes and retry delays are in the workflow files and are not repeated here.
 
@@ -23,6 +25,7 @@ Four reusable workflows in `.github/workflows/`, called by every repo through it
 - A tracked file that `.gitignore` matches fails the run before anything is built.
 - A `.std/baseline` that grew against the base commit fails it too (`scripts/check-baselines-shrink.sh`).
 - Declared is built. A plan job names a runner for every system the flake declares checks on (`declared-runners.sh`), so no runner starts for a system the repo does not build.
+- Both systems run on one version of Ubuntu. GitHub has no latest label for ARM, so the plan job asks for the ARM image of the version it runs on itself.
 - A flake that does not evaluate fails the plan. It never reads as nothing declared.
 - Before the build, every declared system is evaluated with import from derivation forbidden (`evaluate-every-system.sh`). A check that reads a built file at evaluation passes on a store that holds the file and fails on any other; forbidden, it fails everywhere alike and names the file.
 - Every build goes through `build-checks.sh`, which sizes the evaluation to the machine's memory and names the machine on its first line.
@@ -42,10 +45,10 @@ A green run means every output builds and every test the repo declares passes. I
 
 - Turn each failure you find by running a program into the smallest [test](packaging/testing.md) that shows it, in the same change.
 
-Outside a check, a built binary runs on a runner in the Update verification only (`verify.binary`, or a custom updater's smoke test).
+Outside a check, a built binary runs on a runner in the smoke test of a custom updater only.
 
 - Ubuntu's AppArmor refuses the unprivileged user namespace a `buildFHSEnv` wrapper needs, so `allow-user-namespaces.sh` lifts that limit before any job builds or verifies.
-- A verification added to an update path is proven on a runner, by dispatching the Update workflow once, before the change is called done.
+- A smoke test added to a custom updater is proven on a runner, by dispatching the Update workflow once, before the change is called done.
 
 ## A package CI cannot build
 
@@ -97,6 +100,8 @@ A package whose closure no public cache holds and no free runner can build, such
 - A failed Update also pushes a recovery branch, named in the issue.
 - Once a week the standard's own repo sweeps every consumer (`fleet-watch.yml`) and keeps one issue naming each repo with an open failure issue or a red or missing workflow.
 - A private repo past its included Actions minutes cannot report anything: GitHub starts no job. `fleet-audit` names such a run.
+- A failed lock refresh moved nixpkgs and the standard together. To see which of them broke a check, build that check with one input held at its old commit: `nix build .#checks.<system>.<name> --override-input std github:Daaboulex/nix-packaging-standard/<commit>`.
+- Watch a run with `gh run watch --interval 60`. Its default asks GitHub every three seconds, and a few at once use up the 5000 requests of an hour, after which every `gh` call fails with HTTP 403.
 
 ### Failure classes
 
@@ -126,7 +131,7 @@ The step that failed gives the class, and a line of the log may refine it (`clas
 | `stalled` | A week of transient exits in a row. |
 | `unclassified` | A caller named no step. |
 
-The updater's own classes, such as `config-error`, `hash-extraction` and `verification-error`, are in [the updater](updater.md).
+The updater's own classes, such as `config-error` and `hash-extraction`, are in [the updater](updater.md).
 
 ## Running the same build locally
 

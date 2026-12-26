@@ -16,6 +16,7 @@ Add the reason to its `.github/update.json` and push:
 
 - The reason is free text and must not be empty.
 - A repo archived on GitHub is dormant too, with no field.
+- Archive a repo only after a table states what it still adds over nixpkgs.
 - A clone with no remote rests by the field alone.
 
 ## What rests

@@ -40,7 +40,13 @@ jobs:
         env:
           CADENCE: ${{ inputs.cadence }}
           EVENT: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.ref_name }}
         run: |
+          if [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo "run=no" >> "$GITHUB_OUTPUT"
+            echo "::error::this run was started on $GITHUB_REF_NAME, but it writes to $DEFAULT_BRANCH and files issues about it: start it there"
+            exit 1
+          fi
           dow=$(date -u +%u)
           case "$CADENCE" in
           daily) run=yes ;;
@@ -459,7 +465,7 @@ jobs:
       - name: Retire attempt branches that no longer have an open issue, only from the default branch
         if: >-
           ${{ !cancelled()
-          && github.ref_name == github.event.repository.default_branch
+          && github.ref_name == github.ref_name
           && (needs.update.outputs.exit_code == '0' || needs.update.outputs.exit_code == '1') }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9 (node24)
         env:

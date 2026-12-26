@@ -13,6 +13,5 @@
     "assetPrefix": "",
     "assetSuffix": ".tar.gz",
     "defaultVariant": "x86_64"
-  },
-  "verify": { "check": "eval" }
+  }
 }
