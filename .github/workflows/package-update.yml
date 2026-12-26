@@ -280,7 +280,7 @@ jobs:
           NEWV: ${{ needs.update.outputs.new_version }}
           PKG: ${{ needs.update.outputs.package_name }}
           AUTO_ADDED: ${{ needs.update.outputs.auto_added }}
-          BRANCH: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           git apply --index /tmp/candidate/candidate.patch
           git config user.name "github-actions[bot]"

@@ -378,7 +378,7 @@ jobs:
           BUILT_ON: ${{ needs.prepare.outputs.sha }}
           HEALED: ${{ needs.prepare.outputs.healed }}
           REGENERATED: ${{ needs.verify.outputs.regenerated }}
-          BRANCH: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           if [ ! -s /tmp/candidate/candidate.patch ]; then
             echo "Nothing to push: lock unchanged and no fix healed"
