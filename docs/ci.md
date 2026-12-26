@@ -42,10 +42,10 @@ A green run means every output builds and every test the repo declares passes. I
 
 - Turn each failure you find by running a program into the smallest [test](packaging/testing.md) that shows it, in the same change.
 
-Outside a check, a built binary runs on a runner in the Update verification only (`verify.binary`, or a custom updater's smoke test).
+Outside a check, a built binary runs on a runner in the smoke test of a custom updater only.
 
 - Ubuntu's AppArmor refuses the unprivileged user namespace a `buildFHSEnv` wrapper needs, so `allow-user-namespaces.sh` lifts that limit before any job builds or verifies.
-- A verification added to an update path is proven on a runner, by dispatching the Update workflow once, before the change is called done.
+- A smoke test added to a custom updater is proven on a runner, by dispatching the Update workflow once, before the change is called done.
 
 ## A package CI cannot build
 
@@ -126,7 +126,7 @@ The step that failed gives the class, and a line of the log may refine it (`clas
 | `stalled` | A week of transient exits in a row. |
 | `unclassified` | A caller named no step. |
 
-The updater's own classes, such as `config-error`, `hash-extraction` and `verification-error`, are in [the updater](updater.md).
+The updater's own classes, such as `config-error` and `hash-extraction`, are in [the updater](updater.md).
 
 ## Running the same build locally
 

@@ -5,6 +5,7 @@ Building proves that a program builds. Take the smallest test below that can fai
 | To prove | Use | Runs in |
 |---|---|---|
 | A module evaluates and sets what it should | [`nixosModuleCheck`, `homeModuleCheck`](../lib.md#checks-for-a-module) | The evaluation |
+| A program starts and is the version its package says | [`versionCheckHook`](#a-program-that-starts) of nixpkgs, in the package | The Nix sandbox |
 | A generated command is one the program takes | [`commandsParse`](../lib.md#the-commands-a-module-generates) | The Nix sandbox |
 | A generated config is one the program takes | The packaged program itself, called in a check | The Nix sandbox |
 | A program opens a window without a desktop's help | [`guiStartsBare`](../lib.md#a-gui-in-a-bare-session) | The Nix sandbox |
@@ -12,6 +13,17 @@ Building proves that a program builds. Take the smallest test below that can fai
 | A service, a kernel module, a boot | `std.vm.<name>` | A virtual machine |
 | A program on a real desktop | `std.vm.<name>` with `desktops` | One virtual machine for each |
 | A package on another distribution | [nix-vm-test](#a-package-on-another-distribution) | One virtual machine for each |
+
+## A program that starts
+
+```nix
+nativeInstallCheckInputs = [ versionCheckHook ];
+doInstallCheck = true;
+```
+
+- Every build of the package then runs `meta.mainProgram` with `--version` or `--help`, on every system, and fails unless the package's version is in what it prints. A missing library fails it the same way.
+- A program that has no such option gets an `installCheckPhase` that has it do something it can do without a display.
+- The updater builds what it updated and never runs it: a new release runs in the sandbox first, never on the runner that holds the repo's token.
 
 ## A test in a virtual machine
 

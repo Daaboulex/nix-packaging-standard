@@ -7,6 +7,5 @@
   },
   "packageFile": "version.json",
   "versionScheme": "rev-only",
-  "hashes": [{ "field": "hash", "file": "version.json" }],
-  "verify": { "binary": null, "args": null }
+  "hashes": [{ "field": "hash", "file": "version.json" }]
 }

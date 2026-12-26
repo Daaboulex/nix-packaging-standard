@@ -172,67 +172,6 @@ read_current_rev() {
   fi
 }
 
-# verify_artifact — build .#default and assert the configured artifact exists.
-# Shared by the nix-update shim (standard case) and the full path, so both honor
-# verify.binary / verify.check = elf | wrapper | desktop | eval identically.
-verify_artifact() {
-  local VERIFY_BINARY VERIFY_CHECK FOUND MISSING f
-  local -a VERIFY_ARGS
-  VERIFY_BINARY=$(echo "$CONFIG" | jq -r '.verify.binary // empty')
-  read -ra VERIFY_ARGS <<<"$(echo "$CONFIG" | jq -r '.verify.args // "--version"')"
-  VERIFY_CHECK=$(echo "$CONFIG" | jq -r '.verify.check // empty')
-  if { [ -n "$VERIFY_BINARY" ] || [ "$VERIFY_CHECK" = "elf" ]; } && ! command -v file >/dev/null; then
-    err "Artifact verification reads ELF headers with the 'file' tool, which is not on PATH"
-    output "error_type" "verification-error"
-    exit 1
-  fi
-  nix build .#default
-  if [ -n "$VERIFY_BINARY" ]; then
-    ./result/bin/"$VERIFY_BINARY" "${VERIFY_ARGS[@]}" 2>&1 || {
-      err "Binary verification failed"
-      output "error_type" "verification-error"
-      exit 1
-    }
-    ftype=$(file ./result/bin/"$VERIFY_BINARY" 2>/dev/null || true)
-    if grep -q ELF <<<"$ftype"; then
-      MISSING=$(ldd ./result/bin/"$VERIFY_BINARY" 2>&1 | grep "not found" || true)
-      [ -n "$MISSING" ] && {
-        err "Missing shared libraries: $MISSING"
-        output "error_type" "missing-deps"
-        exit 1
-      }
-    fi
-  elif [ "$VERIFY_CHECK" = "elf" ]; then
-    FOUND=""
-    while IFS= read -r f; do
-      ftype=$(file "$f" 2>/dev/null || true)
-      if grep -q ELF <<<"$ftype"; then
-        FOUND="$f"
-        break
-      fi
-    done < <(find result/bin/ result/lib/ -type f 2>/dev/null)
-    [ -z "$FOUND" ] && {
-      err "No ELF artifact found under result/bin or result/lib"
-      output "error_type" "verification-error"
-      exit 1
-    }
-  elif [ "$VERIFY_CHECK" = "wrapper" ]; then
-    FOUND=$(find result/bin/ \( -type f -o -type l \) 2>/dev/null | head -1 || true)
-    { [ -n "$FOUND" ] && [ -x "$FOUND" ]; } || {
-      err "No executable wrapper found under result/bin"
-      output "error_type" "verification-error"
-      exit 1
-    }
-  elif [ "$VERIFY_CHECK" = "desktop" ]; then
-    if ! FOUND=$(find result/share/applications/ -name "*.desktop") || [ -z "$FOUND" ]; then
-      err "No desktop file found under result/share/applications"
-      output "error_type" "verification-error"
-      exit 1
-    fi
-  fi
-  rm -f result
-}
-
 # --- Read config ---------------------------------------------------------
 if [ ! -f .github/update.json ]; then
   log "No .github/update.json — skipping update"
@@ -320,12 +259,6 @@ fi
 if [ "$TRACK_ONLY" = "true" ]; then
   refuse_unread "a trackOnly repo builds nothing" trackOnly trackFile trackKey \
     upstream.owner upstream.repo upstream.branch upstream.host upstream.project upstream.url
-fi
-if jq -e '.verify | (.binary != null and .check != null) or (.binary == null and .args != null)' <<<"$CONFIG" >/dev/null; then
-  err "verify.check is read only without verify.binary, and verify.args only with it. Delete the one that is not read."
-  output "updated" "false"
-  output "error_type" "config-error"
-  exit 1
 fi
 
 # --- Hash-config validation ---------------------------------------------
@@ -541,13 +474,12 @@ if [ -z "$VARIANT_ASSETS" ] && [ "$TRACK_ONLY" != "true" ] &&
   if ! check_suite; then
     exit 1
   fi
-  log "Step 2/2: nix build + artifact verification"
+  log "Step 2/2: nix build"
   if ! nix build .#default --no-link --print-build-logs --keep-going 2>&1; then
     err "Build failed"
     output "error_type" "build-error"
     exit 1
   fi
-  verify_artifact
   if [ "$MODE" = rehearse ] && ! rehearsal_matches_commit "$PINNED"; then
     exit 1
   fi
@@ -1286,12 +1218,12 @@ fi
 heal_fixes || exit 1
 
 # --- Verification chain --------------------------------------------------
-log "Step 1/3: nix flake check"
+log "Step 1/2: nix flake check"
 if ! check_suite; then
   exit 1
 fi
 
-log "Step 2/3: nix build (clean)"
+log "Step 2/2: nix build"
 # --keep-going: enumerate EVERY failing dependency in one run instead of
 # fail-fast one-at-a-time (a rolling nixpkgs can break several deps at once;
 # serial discovery costs one full round-trip per dep).
@@ -1300,9 +1232,6 @@ if ! nix build .#default --no-link --print-build-logs --keep-going 2>&1; then
   output "error_type" "build-error"
   exit 1
 fi
-
-log "Step 3/3: artifact verification"
-verify_artifact
 
 if [ "$MODE" = rehearse ] && ! rehearsal_matches_commit "${CURRENT_VERSION:-$(read_current_rev)}"; then
   exit 1

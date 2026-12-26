@@ -310,32 +310,8 @@
       }
     },
     "verify": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "binary": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Binary under result/bin to run; null to skip."
-        },
-        "args": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "check": {
-          "enum": [
-            "elf",
-            "wrapper",
-            "desktop",
-            "eval"
-          ],
-          "description": "Artifact check when no binary is run. 'eval': eval + clean build are the verification, no artifact-shape assertion (also the behavior when omitted). 'elf'/'wrapper'/'desktop': additionally assert the named artifact exists under result/."
-        }
-      }
+      "deprecated": true,
+      "description": "Nothing reads it any more. Delete it: a package proves its program itself, with nixpkgs' versionCheckHook."
     },
     "pythonRequirements": {
       "type": "object",

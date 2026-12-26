@@ -190,7 +190,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }
+  "packageFile": "version.json", "hashes": [] }
 JSON
 printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
 STUB_CURL_FILE="$STD/tests/fixtures/mullvad-releases.json" run_update "$d"
@@ -342,7 +342,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
   "packageFile": "version.json", "versionScheme": "rev-only",
-  "hashes": [ { "field": "hash", "file": "version.json" } ], "verify": {} }
+  "hashes": [ { "field": "hash", "file": "version.json" } ] }
 JSON
 cat >"$d/version.json" <<'JSON'
 {
@@ -367,48 +367,23 @@ check "JSON-resident hash written" "$NEWHASH" "$(jq -r .hash "$d/version.json")"
 check "new_version is short rev" "${UPSTREAM_REV:0:7}" "$(get "$d" new_version)"
 check "the date beside the rev is the commit's day" "$UPSTREAM_DAY" "$(jq -r .date "$d/version.json")"
 
-# ---- Test 4: elf verify is robust to multi-output / non-ELF-first layout ---
-# Regression for vfio-stealth-nix #5. The verify must SCAN for a real ELF, not
-# demand that the first executable be one. qemu is multi-output and ships a
-# non-ELF qemu-ga; the broken per-repo check did `find result/bin | head -1`
-# and failed on it. Here bin/ holds only a non-ELF wrapper and the real ELF
-# lives in lib/, so a correct scan must look past bin/'s first entry. `result`
-# is a symlink (as `nix build` makes it) so the trailing `rm -f result` works,
-# and both bin/ and lib/ exist so the scan's `find` doesn't error on a missing
-# dir under set -e.
-echo "Test 4: elf verify finds the ELF past a non-ELF bin entry"
+echo "Test 4: the updater builds what it updated and runs none of it"
 d="$WORK/t4"
-mkdir -p "$d/.github" "$d/_out/bin" "$d/_out/lib"
+mkdir -p "$d/.github" "$d/_out/bin"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
   "packageFile": "version.json", "versionScheme": "rev-only",
-  "hashes": [], "verify": { "check": "elf" } }
+  "hashes": [], "verify": { "binary": "x", "args": "--version" } }
 JSON
 printf '{ "rev": "old0000000000000000000000000000000000000a", "version": "1.0", "date": "x" }\n' >"$d/version.json"
-printf '#!/bin/sh\necho wrapper\n' >"$d/_out/bin/qemu-ga" # non-ELF, scanned first
-printf '\177ELF\002\001\001\0' >"$d/_out/lib/libqemu.so"  # real ELF magic, in lib/
-chmod +x "$d/_out/bin/qemu-ga"
-ln -s _out "$d/result" # nix build => symlink, not a dir
-: >"$d/.nixflag"       # make the nix-build stub succeed
-STUB_GIT_REV="$UPSTREAM_REV" run_update "$d"
-check "elf verify passes (exit 0)" "0" "$RC"
-check "update recorded" "true" "$(get "$d" updated)"
-check "no verification-error" "" "$(get "$d" error_type)"
-
-# ---- Test 4b: elf verify fails cleanly when NO ELF exists anywhere ---------
-echo "Test 4b: elf verify fails when no ELF artifact is present"
-d="$WORK/t4b"
-mkdir -p "$d/.github" "$d/_out/bin" "$d/_out/lib"
-cp "$WORK/t4/.github/update.json" "$d/.github/update.json"
-printf '{ "rev": "old0000000000000000000000000000000000000a", "version": "1.0", "date": "x" }\n' >"$d/version.json"
-printf '#!/bin/sh\necho only-a-script\n' >"$d/_out/bin/qemu-ga" # non-ELF; lib/ stays empty
-chmod +x "$d/_out/bin/qemu-ga"
+printf '#!/usr/bin/env bash\ntouch "%s/ran"\n' "$d" >"$d/_out/bin/x"
+chmod +x "$d/_out/bin/x"
 ln -s _out "$d/result"
 : >"$d/.nixflag"
 STUB_GIT_REV="$UPSTREAM_REV" run_update "$d"
-check "no-ELF exits 1" "1" "$RC"
-check "error_type verification-error" "verification-error" "$(get "$d" error_type)"
+check "an update of a repo that still sets verify passes" "0 true" "$RC $(get "$d" updated)"
+check "and the new program never ran on the runner" "no" "$([ -e "$d/ran" ] && echo yes || echo no)"
 
 # ---- Test 5: first-party convention (none + self owner) is a clean no-op ----
 # Owner-authored software declares upstream {type:none, owner:<self>}: the repo
@@ -602,7 +577,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" },
+  "packageFile": "version.json", "hashes": [],
   "pythonRequirements": { "file": "requirements.txt", "envFile": "env.nix", "ignore": ["skipme"] } }
 JSON
 printf '{ "version": "2026.1", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
@@ -996,7 +971,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "package.nix", "hashes": [ "hashX64", "hashArm64" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hashX64", "hashArm64" ] }
 JSON
 printf 'version = "2026.1";\nhashX64 = "sha256-a";\nhashArm64 = "sha256-b";\n' >"$d/package.nix"
 STUB_CURL_FILE="$STD/tests/fixtures/mullvad-releases.json" run_update "$d"
@@ -1011,7 +986,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
   "packageFile": "version.json",
-  "hashes": [ "hash", "cargoHash", "vendorHash", "npmDepsHash" ], "verify": { "check": "eval" } }
+  "hashes": [ "hash", "cargoHash", "vendorHash", "npmDepsHash" ] }
 JSON
 printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
 STUB_CURL_FILE="$STD/tests/fixtures/mullvad-releases.json" run_update "$d"
@@ -1024,7 +999,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "package.nix", "hashes": [ "hash" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash" ] }
 JSON
 printf 'version = "2026.1";\nhash = "sha256-a";\n' >"$d/package.nix"
 printf 'hash = "sha256-b";\n' >"$d/wheel.nix"
@@ -1044,7 +1019,7 @@ cat >"$d/.github/update.json" <<'JSON'
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^GE-Proton" },
   "packageFile": "package.nix", "versionFile": "sources.nix",
   "variantAssets": { "sourceFile": "sources.nix", "assetPrefix": "", "assetSuffix": ".tar.gz" },
-  "hashes": [ "hashX64" ], "verify": { "check": "eval" } }
+  "hashes": [ "hashX64" ] }
 JSON
 printf '{\n  version = "GE-Proton11-1";\n}\n' >"$d/sources.nix"
 STUB_CURL_FILE="$STD/tests/fixtures/ge-releases.json" run_update "$d"
@@ -1060,7 +1035,7 @@ cat >"$d/.github/update.json" <<'JSON'
   "packageFile": "package.nix", "versionFile": "sources.nix",
   "variantAssets": { "sourceFile": "sources.nix", "assetPrefix": "",
                      "assetSuffix": ".tar.gz", "defaultVariant": "x86_64" },
-  "hashes": [], "verify": { "check": "eval" } }
+  "hashes": [] }
 JSON
 cat >"$d/sources.nix" <<'NIX'
 {
@@ -1208,7 +1183,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-tag", "owner": "o", "repo": "r", "tagFilter": "-wine$" },
   "packageFile": "package.nix", "versionAttr": "tag",
-  "hashes": [], "verify": { "check": "eval" } }
+  "hashes": [] }
 JSON
 printf 'tag = "cachyos-10.0-20260425-wine";\n' >"$d/package.nix"
 jq -nc '[range(100) | {name: "experimental-\(.)"}]' >"$d/pages/page1.json"
@@ -1255,7 +1230,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
-  "packageFile": "package.nix", "hashes": [ "hash" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash" ] }
 JSON
 printf '{\n  version = "1.0.0";\n  hash = "sha256-old";\n}\n' >"$d/package.nix"
 cat >"$BIN/fake-nix-update" <<'SH'
@@ -1307,7 +1282,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
-  "packageFile": "flake.nix", "hashes": [ "hash" ], "verify": { "check": "eval" } }
+  "packageFile": "flake.nix", "hashes": [ "hash" ] }
 JSON
 printf '{\n  version = "1.0.0";\n  hash = "sha256-old";\n}\n' >"$d/flake.nix"
 printf '{ version, src }: { inherit version src; }\n' >"$d/package.nix"
@@ -1335,8 +1310,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
-  "packageFile": "package.nix", "hashes": [ "hash", "npmDepsHash" ], "subpackages": [ "ui", "docs" ],
-  "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash", "npmDepsHash" ], "subpackages": [ "ui", "docs" ] }
 JSON
 printf '{\n  version = "1.0.0";\n  hash = "sha256-old";\n  npmDepsHash = "sha256-old";\n}\n' >"$d/package.nix"
 cat >"$BIN/fake-nix-update-args" <<'SH'
@@ -1389,7 +1363,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-commit", "owner": "o", "repo": "r", "branch": "main" },
   "versionScheme": "unstable-date", "versionBase": "1.1.1",
-  "packageFile": "package.nix", "hashes": [], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [] }
 JSON
 printf '{\n  version = "1.1.1-unstable-2026-08-01";\n  rev = "old1111111111111111111111111111111111111";\n}\n' >"$d/package.nix"
 printf '{ "sha": "%s" }\n' "$UPSTREAM_REV" >"$WORK/t18-commit.json"
@@ -1429,7 +1403,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-commit", "owner": "o", "repo": "r", "branch": "main" },
   "versionScheme": "unstable-date", "versionBase": "1.1.1",
-  "versionFile": "version.json", "hashes": [], "verify": { "check": "eval" } }
+  "versionFile": "version.json", "hashes": [] }
 JSON
 printf '{ "version": "1.1.2-unstable-2026-08-01", "rev": "%s", "hash": "sha256-x", "date": "2026-08-01" }\n' "$UPSTREAM_REV" >"$d/version.json"
 before="$(cat "$d/version.json")"
@@ -1458,7 +1432,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }
+  "packageFile": "version.json", "hashes": [] }
 JSON
 printf '{ "version": "2026.1", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
 : >"$d/.nixflag"
@@ -1537,7 +1511,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x", "versionScheme": "unstable-date", "versionBase": "0.0.1",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
-  "packageFile": "package.nix", "hashes": ["hash"], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": ["hash"] }
 JSON
 cat >"$d/package.nix" <<'NIX'
 { }: { rev = "1111111111111111111111111111111111111111"; version = "0.0.1-unstable-2020-01-01"; hash = "sha256-AAAA"; }
@@ -2460,7 +2434,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "umu",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^GE-Proton" },
-  "packageFile": "sources.nix", "hashes": [ "hashX64" ], "verify": { "check": "eval" } }
+  "packageFile": "sources.nix", "hashes": [ "hashX64" ] }
 JSON
 cat >"$d/sources.nix" <<'NIX'
 {
@@ -2501,7 +2475,7 @@ cat >"$d/.github/update.json" <<'JSON'
   "majorPattern": "GE-Proton([0-9]+)-.*",
   "variantAssets": { "sourceFile": "sources.nix", "assetPrefix": "",
                      "assetSuffix": ".tar.gz", "defaultVariant": "x86_64" },
-  "hashes": [], "verify": { "check": "eval" } }
+  "hashes": [] }
 JSON
 cat >"$d/sources.nix" <<'NIX'
 {
@@ -2600,7 +2574,7 @@ cat >"$d/.github/update.json" <<'JSON'
 { "package": "umu",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
   "packageFile": "sources.nix", "majorPattern": "GE-Proton([0-9]+)-.*",
-  "hashes": [ "hashX64" ], "verify": { "check": "eval" } }
+  "hashes": [ "hashX64" ] }
 JSON
 cat >"$d/sources.nix" <<'NIX'
 {
@@ -3450,11 +3424,6 @@ check "and pass once it reads them" "rc=0 names=" "$(unread custom-unread)"
 tree_with mirror-verify '{ "package": "x", "upstream": { "type": "github-commit", "owner": "o", "repo": "r" }, "trackOnly": true, "verify": { "check": "eval" } }' \
   upstream-version.json '{ "commit": "aaaaaaa" }'
 check "a trackOnly repo's verify is refused: it builds nothing" "rc=1 names=verify" "$(unread mirror-verify)"
-for pair in '"binary": "x", "check": "elf"' '"binary": null, "args": "--version"'; do
-  tree_with verify-pair '{ "package": "x", '"$release"', "hashes": [], "verify": { '"$pair"' } }' package.nix '{ version = "1.0"; }'
-  validated "$d/verify-pair"
-  check "verify { $pair } is refused: one half is never read" "rc=1 error=config-error calls=0" "$(verdict "$d/verify-pair")"
-done
 
 echo "Test 51: std-update-json runs the updater's own config checks on the repo"
 check "std-update-json runs update.sh --check-config" "1" "$(grep -cF "bash \${../update.sh} --check-config" "$standard_root/flake-modules/base.nix")"
@@ -3522,7 +3491,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "package.nix", "hashes": [ "hash" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash" ] }
 JSON
 pinned_hash="sha256-PINPINPINPINPINPINPINPINPINPINPINPINPINPINA="
 moved_hash="sha256-NEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWA="
@@ -3548,7 +3517,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-release", "owner": "o", "repo": "r", "tagFilter": "^[0-9]" },
-  "packageFile": "package.nix", "hashes": [ "hash", "vendorHash" ], "verify": { "check": "eval" } }
+  "packageFile": "package.nix", "hashes": [ "hash", "vendorHash" ] }
 JSON
 printf '{\n  version = "2026.1";\n  hash = "%s";\n  vendorHash = "sha256-VENDORVENDORVENDORVENDORVENDORVENDORVENDOA=";\n}\n' "$pinned_hash" >"$d/package.nix"
 committed "$d"
@@ -3712,27 +3681,6 @@ printf "error: Cannot build '/nix/store/aaaa-one-src.drv'.\n       Reason: build
 printf "error: hash mismatch in fixed-output derivation '/nix/store/aaaa-one-src.drv':\n" >"$d/moved.log"
 check "a fetch that failed without a known pattern reads source-not-found, and a moved source still reads as its own class" \
   "source-not-found upstream-rerelease-hash-mismatch" "$(classified "$d/unknown.log" "$step_class") $(classified "$d/moved.log" "$step_class")"
-
-echo "Test 57: a desktop verify that finds no desktop file fails the update"
-d="$WORK/t57"
-for build in bare shipped; do
-  mkdir -p "$d/$build/.github" "$d/$build/_out/bin"
-  cat >"$d/$build/.github/update.json" <<'JSON'
-{ "package": "x",
-  "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
-  "packageFile": "version.json", "versionScheme": "rev-only",
-  "hashes": [], "verify": { "binary": null, "args": null, "check": "desktop" } }
-JSON
-  printf '{ "rev": "old0000000000000000000000000000000000000a", "version": "1.0", "date": "x" }\n' >"$d/$build/version.json"
-  ln -s _out "$d/$build/result"
-  : >"$d/$build/.nixflag"
-done
-mkdir -p "$d/shipped/_out/share/applications"
-: >"$d/shipped/_out/share/applications/com.core447.StreamController.desktop"
-STUB_GIT_REV="$UPSTREAM_REV" run_update "$d/bare"
-check "a build with no desktop file fails the update as a verification error" "1 verification-error" "$RC $(get "$d/bare" error_type)"
-STUB_GIT_REV="$UPSTREAM_REV" run_update "$d/shipped"
-check "a build that ships one passes" "0 " "$RC $(get "$d/shipped" error_type)"
 
 echo "Test 58: a failed Maintenance stays named while the days after it ran only the cadence gate"
 d="$WORK/t58"
@@ -5543,7 +5491,7 @@ for upstream in '"type": "github-release", "owner": "o", "repo": "r", "tagFilter
   kind=$(sed -E 's/.*"type": "([^"]+)".*/\1/' <<<"$upstream")
   d="$WORK/t101-$kind"
   mkdir -p "$d/.github"
-  printf '{ "package": "x", "upstream": { %s }, "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }\n' "$upstream" >"$d/.github/update.json"
+  printf '{ "package": "x", "upstream": { %s }, "packageFile": "version.json", "hashes": [] }\n' "$upstream" >"$d/.github/update.json"
   printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
   : >"$d/args"
   GH_TOKEN=stub-run-token STUB_CURL_ARGS="$d/args" STUB_CURL_STATUS=403 run_update "$d"
@@ -5555,7 +5503,7 @@ for upstream in '"type": "github-release", "owner": "o", "repo": "r", "tagFilter
 done
 d="$WORK/t101-anonymous"
 mkdir -p "$d/.github"
-printf '{ "package": "x", "upstream": { "type": "github-tag", "owner": "o", "repo": "r" }, "packageFile": "version.json", "hashes": [], "verify": { "check": "eval" } }\n' >"$d/.github/update.json"
+printf '{ "package": "x", "upstream": { "type": "github-tag", "owner": "o", "repo": "r" }, "packageFile": "version.json", "hashes": [] }\n' >"$d/.github/update.json"
 printf '{ "version": "2026.2", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/version.json"
 : >"$d/args"
 (

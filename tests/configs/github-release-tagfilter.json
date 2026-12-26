@@ -7,6 +7,5 @@
     "tagFilter": "^[0-9]"
   },
   "packageFile": "package.nix",
-  "hashes": ["hash"],
-  "verify": { "binary": "example", "args": "--version" }
+  "hashes": ["hash"]
 }
