@@ -6037,18 +6037,19 @@ push_onto() { # push_onto <stands-still|moved|refuses> <event that started the r
 on_main() { git -C "$d/origin" log -1 --format=%s main; }
 push_onto stands-still schedule
 check "a branch that stood still gets the commit, and nothing is dispatched" "0 verified pushed=yes 0" \
-  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
+  "$? $(on_main) $(cat "$d/out") $(grep -c '^api ' "$d/calls")"
+check "git asks gh for the token, which is on no disk" "auth setup-git" "$(head -n 1 "$d/calls")"
 push_onto moved schedule
 check "a branch that moved keeps what was pushed, and the run starts once more" \
   "0 pushed meanwhile pushed=no api repos/owner/repo/dispatches -f event_type=update-retry" \
-  "$? $(on_main) $(cat "$d/out") $(cat "$d/calls")"
+  "$? $(on_main) $(cat "$d/out") $(grep '^api ' "$d/calls")"
 check "the run says so" "1" "$(grep -c '^::notice::main moved from .* to .* while this run built' "$d/log")"
 push_onto moved repository_dispatch
 check "a retry that meets another push leaves the work to the next scheduled run" "0 pushed meanwhile pushed=no 0" \
-  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
+  "$? $(on_main) $(cat "$d/out") $(grep -c '^api ' "$d/calls")"
 push_onto refuses schedule
 check "a push refused on a branch that stood still fails the run" "1 base  0" \
-  "$? $(on_main) $(cat "$d/out") $(wc -l <"$d/calls")"
+  "$? $(on_main) $(cat "$d/out") $(grep -c '^api ' "$d/calls")"
 for called in "package-update.yml update-retry" "package-maintenance.yml maintenance-retry"; do
   read -r workflow retry <<<"$called"
   check "$workflow pushes through it, and closes no issue when nothing was pushed" "1 1 0" \
@@ -6093,6 +6094,38 @@ hooked_consumer "$d/clone" '"^LICENSE$" "\\.patch$"' "$standard_root"
 sed -i '1s/.*/{\n  description = "the fixture called ours";/' "$d/clone/flake.nix"
 check "a clone of its own repo with another flake.nix is its own checkout" "$d/clone/.devshell|unset" "$(start "$d/ours" "$d/clone" "$d/clone.log")"
 check "and gets the hooks" "" "$(bash "$standard_root/scripts/hook-live.sh" "$d/clone")"
+echo "Test 116: a job that installs Nix cannot write to the repo, and no checkout leaves its token on the disk"
+d="$WORK/t116"
+mkdir -p "$d"
+cat >"$d/jobs.py" <<'PY'
+import pathlib
+import re
+import sys
+
+for path in map(pathlib.Path, sys.argv[1:]):
+    head, _, jobs = path.read_text().partition("\njobs:\n")
+    granted = re.search(r"^permissions:\n((?:  .*\n?)+)", head, re.M)
+    for name, body in re.findall(r"^  ([a-z-]+):\n((?:(?:    .*)?\n?)*)", jobs, re.M):
+        own = re.search(r"^    permissions:\n((?:      .*\n)+)", body, re.M)
+        rights = (own or granted)[1].split()
+        if "determinate-nix-action@" in body and "write" in rights:
+            print(f"{path.name}: {name} installs Nix and may write")
+        checkouts = body.count("actions/checkout@")
+        if checkouts != body.count("persist-credentials: false"):
+            print(f"{path.name}: {name} leaves its token on the disk")
+        if checkouts and "write" in rights:
+            print(f"{path.name}: {name} publishes", file=sys.stderr)
+PY
+judged() { python3 -I "$d/jobs.py" "$@" 2>"$d/publish.log" | paste -sd ' ' && [ "${PIPESTATUS[0]}" = 0 ] && echo "read them all"; }
+check "no job of the shipped workflows does either" "read them all" "$(judged "$standard_root"/.github/workflows/*.yml | sed '/^$/d')"
+check "and the jobs that write are the ones that publish or report" \
+  "package-maintenance.yml: publish publishes package-maintenance.yml: report publishes package-update.yml: finish publishes" \
+  "$(sort "$d/publish.log" | paste -sd ' ')"
+sed 's/^  contents: read$/  contents: write/' "$standard_root/.github/workflows/package-update.yml" >"$d/wide.yml"
+check "a write permission for the whole workflow is seen in the jobs that build" "wide.yml: update installs Nix and may write wide.yml: verify installs Nix and may write" \
+  "$(judged "$d/wide.yml" | head -n 1)"
+sed '0,/persist-credentials: false/{/persist-credentials: false/d}' "$standard_root/.github/workflows/package-ci.yml" >"$d/kept.yml"
+check "a checkout that keeps its token is named with its job" "kept.yml: no-tracked-ignored-files leaves its token on the disk" "$(judged "$d/kept.yml" | head -n 1)"
 
 echo
 echo "------------------------------------------"

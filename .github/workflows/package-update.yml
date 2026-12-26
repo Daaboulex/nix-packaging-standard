@@ -8,8 +8,7 @@ on:
         default: daily
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 jobs:
   update:
@@ -34,6 +33,8 @@ jobs:
       stopped_class: ${{ steps.stopped.outputs.class }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Apply the repository's update cadence
         id: cadence
         env:
@@ -201,6 +202,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.update.outputs.sha }}
       - *fetch-std
       - uses: DeterminateSystems/determinate-nix-action@4b040423529d49b1a19ba918742e0aa9aa95031a # v3.24.3
@@ -246,6 +248,9 @@ jobs:
 
   finish:
     needs: [update, verify]
+    permissions:
+      contents: write
+      issues: write
     if: always() && ((needs.update.result == 'success' && needs.update.outputs.run == 'yes') || (needs.update.result == 'failure' && needs.update.outputs.run != 'no'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -256,6 +261,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.update.outputs.sha }}
       - *fetch-std
       - if: needs.update.outputs.sha != ''
@@ -411,6 +417,7 @@ jobs:
               git commit --allow-empty -m "chore(update): keep the failed attempt at $NEW_VERSION" \
                 -m "The checks failed. This branch holds what the updater wrote." \
                 -m "Test: none, the checks of this attempt failed" &&
+              gh auth setup-git &&
               git push -f origin "$branch"; } 2>&1); then
               pushed=yes
             else

@@ -28,6 +28,7 @@ built_on=$1
 branch=$2
 retry=$3
 
+gh auth setup-git
 if git push origin "HEAD:refs/heads/$branch"; then
   echo "pushed=yes" >>"$GITHUB_OUTPUT"
   exit 0
