@@ -27,7 +27,7 @@ let
           options = {
             mode = mkOption {
               type = types.enum modes;
-              description = "report keeps the findings and passes; gate fails on any finding. Both fail when the tool exits with anything but 0 or its findings code.";
+              description = "report keeps the findings and passes; gate fails on any finding. Both fail when the tool exits with anything but 0 or a findings code of its own.";
             };
             paths = mkOption {
               type = types.nonEmptyListOf types.str;
@@ -60,6 +60,8 @@ in
   options.perSystem = flake-parts-lib.mkPerSystemOption {
     options.std.detect = {
       shell = detection "shell" {
+      };
+      workflows = detection "workflows" {
       };
       duplicates-cpp = detection "duplicates-cpp" {
         extra = { inherit minimumTokens; };
@@ -149,6 +151,14 @@ in
             "bash"
           ];
           run = ''timeout 600 shellcheck "''${files[@]}"'';
+        };
+        workflows = _: {
+          packages = [ pkgs.zizmor ];
+          extensions = [
+            "yml"
+            "yaml"
+          ];
+          run = ''timeout 600 zizmor --offline --no-progress --strict-collection --min-severity medium --config ${../zizmor.yml} "''${files[@]}"'';
         };
         duplicates-cpp = on: {
           packages = [ pkgs.pmd ];
@@ -240,10 +250,12 @@ in
               case "$status" in
               0) ;;
               ${lib.optionalString (tool.findings != null) ''
-                ${toString tool.findings}) echo "std-detect-${name}: findings kept in the report, not failing (mode = report)" ;;
+                ${
+                  lib.concatMapStringsSep "|" toString (lib.toList tool.findings)
+                }) echo "std-detect-${name}: findings kept in the report, not failing (mode = report)" ;;
               ''}
               *)
-                echo "::error::std-detect-${name}: the tool exited $status, which is neither clean nor its findings code"
+                echo "::error::std-detect-${name}: the tool exited $status, which is neither clean nor a findings code of its own"
                 exit 1
                 ;;
               esac
