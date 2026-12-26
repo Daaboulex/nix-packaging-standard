@@ -23,6 +23,7 @@ Four reusable workflows in `.github/workflows/`, called by every repo through it
 - A tracked file that `.gitignore` matches fails the run before anything is built.
 - A `.std/baseline` that grew against the base commit fails it too (`scripts/check-baselines-shrink.sh`).
 - Declared is built. A plan job names a runner for every system the flake declares checks on (`declared-runners.sh`), so no runner starts for a system the repo does not build.
+- Both systems run on one version of Ubuntu. GitHub has no latest label for ARM, so the plan job asks for the ARM image of the version it runs on itself.
 - A flake that does not evaluate fails the plan. It never reads as nothing declared.
 - Before the build, every declared system is evaluated with import from derivation forbidden (`evaluate-every-system.sh`). A check that reads a built file at evaluation passes on a store that holds the file and fails on any other; forbidden, it fails everywhere alike and names the file.
 - Every build goes through `build-checks.sh`, which sizes the evaluation to the machine's memory and names the machine on its first line.

@@ -6076,6 +6076,8 @@ check "no job of the shipped workflows does either" "read them all" "$(judged "$
 check "and the jobs that write are the ones that publish or report" \
   "package-maintenance.yml: publish publishes package-maintenance.yml: report publishes package-update.yml: finish publishes" \
   "$(sort "$d/publish.log" | paste -sd ' ')"
+check "every job runs on ubuntu-latest or on a runner declared-runners.sh names" "" \
+  "$(grep -hE '^ +runs-on: ' "$standard_root"/.github/workflows/*.yml | grep -vE 'runs-on: (ubuntu-latest|\$\{\{ matrix\.os \}\})$')"
 without_token() { grep -hE ' push (-f )?origin ' "$@" | grep -vE "git-credential' push |with_token push "; }
 check "whatever pushes asks gh for the token" "" "$(without_token "$standard_root"/.github/workflows/*.yml "$standard_root/push-verified.sh")"
 printf 'git push origin main\ngit -c user.name=x push -f origin main\n' >"$d/bare.sh"
