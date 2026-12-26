@@ -417,8 +417,7 @@ jobs:
               git commit --allow-empty -m "chore(update): keep the failed attempt at $NEW_VERSION" \
                 -m "The checks failed. This branch holds what the updater wrote." \
                 -m "Test: none, the checks of this attempt failed" &&
-              gh auth setup-git &&
-              git push -f origin "$branch"; } 2>&1); then
+              git -c credential.helper='!gh auth git-credential' push -f origin "$branch"; } 2>&1); then
               pushed=yes
             else
               printf '%s\n' "$push_log"
