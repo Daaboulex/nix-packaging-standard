@@ -354,7 +354,7 @@ if [ -n "$LEDGER" ] && [ "$UPSTREAM_TYPE" != "github-commit" ]; then
 fi
 if [ "$VERSION_SCHEME" = "unstable-date" ] || [ "$VERSION_SCHEME" = "rev-only" ]; then
   case "$UPSTREAM_TYPE" in
-  github-commit | gitlab-commit | gitea-commit | git-ls-remote) ;;
+  github-commit | git-ls-remote) ;;
   *)
     err "versionScheme '$VERSION_SCHEME' requires a commit-tracked upstream type; upstream.type is '$UPSTREAM_TYPE'"
     output "updated" "false"
@@ -659,38 +659,6 @@ gitlab-tag)
   output "upstream_url" "https://$HOST/$PROJECT/-/releases/$LATEST_TAG"
   ;;
 
-gitlab-commit)
-  HOST=$(echo "$CONFIG" | jq -r '.upstream.host // "gitlab.com"')
-  PROJECT=$(echo "$CONFIG" | jq -r '.upstream.project')
-  ENCODED="${PROJECT//\//%2F}"
-  BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
-  LATEST_COMMIT=$(fetch_latest "curl -sSfL 'https://$HOST/api/v4/projects/$ENCODED/repository/branches/$BRANCH' | jq -r '.commit.id'") || {
-    warn "Failed to fetch from GitLab $PROJECT"
-    output "updated" "false"
-    exit 2
-  }
-  LATEST_VERSION="${LATEST_COMMIT:0:7}"
-  FULL_REV="$LATEST_COMMIT"
-  COMMIT_REPO="https://$HOST/$PROJECT.git"
-  output "upstream_url" "https://$HOST/$PROJECT/-/commit/$LATEST_COMMIT"
-  ;;
-
-gitea-commit)
-  HOST=$(echo "$CONFIG" | jq -r '.upstream.host')
-  OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
-  REPO=$(echo "$CONFIG" | jq -r '.upstream.repo')
-  BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
-  LATEST_COMMIT=$(fetch_latest "curl -sSfL 'https://$HOST/api/v1/repos/$OWNER/$REPO/branches/$BRANCH' | jq -r '.commit.id'") || {
-    warn "Failed to fetch from Gitea $HOST/$OWNER/$REPO"
-    output "updated" "false"
-    exit 2
-  }
-  LATEST_VERSION="${LATEST_COMMIT:0:7}"
-  FULL_REV="$LATEST_COMMIT"
-  COMMIT_REPO="https://$HOST/$OWNER/$REPO.git"
-  output "upstream_url" "https://$HOST/$OWNER/$REPO/commit/$LATEST_COMMIT"
-  ;;
-
 git-ls-remote)
   URL=$(echo "$CONFIG" | jq -r '.upstream.url')
   BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
@@ -806,9 +774,8 @@ fi
 # is not orderable by builtins.compareVersions. "unstable-date" instead
 # writes "<base>-unstable-<YYYY-MM-DD>" (the nixpkgs VCS-snapshot
 # convention). The base is upstream's newest tagFilter-matching tag, refetched
-# on every bump for a github-commit or git-ls-remote upstream, so a new release
-# cannot leave it understating the snapshot; update.json `versionBase` is the
-# fallback for a tagless upstream, and for a type that cannot list tags.
+# on every bump, so a new release cannot leave it understating the snapshot;
+# update.json `versionBase` is the fallback for a tagless upstream.
 # why: two commits of one day share a version string, so the rev decides whether upstream moved
 if [ "$VERSION_SCHEME" = "unstable-date" ] && [ "$MODE" != rehearse ]; then
   CURRENT_REV=$(read_current_rev)

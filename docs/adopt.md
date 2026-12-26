@@ -8,7 +8,7 @@ The standard treats every repo alike except along one declared field: `upstream.
 | The repo | `upstream.type` | What Update does |
 |---|---|---|
 | Packages upstream's releases | `github-release`, `github-tag`, `gitlab-tag` | Finds a new release, rewrites version and hashes, builds, pushes. |
-| Packages an upstream branch | `github-commit`, `gitlab-commit`, `gitea-commit`, `git-ls-remote` | The same, by commit. See [packages that track a branch](packaging/git-tracking.md). |
+| Packages an upstream branch | `github-commit`, or `git-ls-remote` for any other host | The same, by commit. See [packages that track a branch](packaging/git-tracking.md). |
 | Mirrors upstream by hand | A commit type with `trackOnly` | Detects that upstream moved and files a reminder. Builds nothing. |
 | Has an update path no type fits | `custom` | Runs the repo's own `scripts/update.sh`, which honours the [updater's contract](updater.md). |
 | Follows no upstream | `none` | Nothing. The repo carries no Update workflow. |

@@ -47,8 +47,6 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 | `github-release`, `github-tag` | `owner`, `repo` | `tagFilter` |
 | `github-commit` | `owner`, `repo` | `branch`, `tagFilter` |
 | `gitlab-tag` | `project` | `host` |
-| `gitlab-commit` | `project` | `host`, `branch` |
-| `gitea-commit` | `host`, `owner`, `repo` | `branch` |
 | `git-ls-remote` | `url` | `branch`, `tagFilter` |
 | `custom` | | |
 | `none` | | `owner`, `repo` when the repo is your own software |
@@ -70,7 +68,7 @@ For commit-tracked types. Both schemes other than `literal` compare by `rev`.
 | `unstable-date` | `<base>-unstable-<YYYY-MM-DD>`, the nixpkgs convention for a snapshot. `<base>` is upstream's newest tag matching `tagFilter`, fetched again on every bump, and the day is the one upstream committed the snapshot on. |
 | `rev-only` | The `rev`, its hash and date, and leaves the version string alone. For a package whose version is upstream's self-reported value. |
 
-- `versionBase` is read only when upstream publishes no matching tag, or the type has no tag lookup (`gitlab-commit`, `gitea-commit`).
+- `versionBase` is read only when upstream publishes no matching tag.
 - A `git-ls-remote` upstream carries no tag dates, so its base is the highest numeric tag.
 - With no tag and no `versionBase`, the base is the current version without its `-unstable-` suffix.
 - A tag fetch that errors fails the run. It never falls back to a base that may be stale.
