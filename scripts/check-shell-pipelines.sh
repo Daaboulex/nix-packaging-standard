@@ -21,7 +21,7 @@ errors=0
 
 scan() {
   local f=$1 hits rc=0
-  hits=$(grep -nE '\|[[:space:]]*grep[[:space:]]+-[a-zA-Z]*q' "$f") || rc=$?
+  hits=$(grep -nE '(^|[^|])\|[[:space:]]*grep[[:space:]]+-[a-zA-Z]*q' "$f") || rc=$?
   if [ "$rc" -gt 1 ]; then
     echo "$f: grep could not read the file (exit $rc)" >&2
     exit 2

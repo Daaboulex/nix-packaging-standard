@@ -1563,6 +1563,12 @@ check "the finding names the workflow file" "1" "$(grep -c 'workflows/ci.yml' "$
 printf 'run: |\n  declared=$(nix eval .#x)\n  if [ "$declared" != true ]; then exit 0; fi\n' >"$d/.github/workflows/ci.yml"
 (cd "$d" && git add -A && git commit -qm good && bash "$CHECKER" >"$d/log" 2>&1)
 check "the captured form passes" "0" "$?"
+printf 'if [ ! -e list ] || grep -q missing list; then\n  exit 1\nfi\n' >"$d/either.sh"
+(cd "$d" && git add -A && git commit -qm either && bash "$CHECKER" >"$d/log" 2>&1)
+check "grep -q on a file after || passes, as no producer is cut off" "0 " "$? $(cat "$d/log")"
+printf 'if [ ! -e list ] || cat list | grep -q missing; then\n  exit 1\nfi\n' >"$d/either.sh" # pipefail-safe: the fixture the checker must refuse
+(cd "$d" && git add -A && git commit -qm both && bash "$CHECKER" >"$d/log" 2>&1)
+check "a piped grep -q is refused also where || stands in the same line" "1 1" "$? $(grep -c '^either.sh:1: ' "$d/log")"
 
 if command -v nix >/dev/null 2>&1; then
   echo "Test 23: after-lock-update runs the flake's app and stages only what it rewrote"
