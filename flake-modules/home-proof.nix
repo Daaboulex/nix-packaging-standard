@@ -25,20 +25,12 @@ pkgs.writeShellApplication {
       echo "std-home-proof: could not read the names .github/update.json declares as generated"
       exit 1
     fi
-    flake="$probe/repo"
-    ref=$(sed -n 's/^use flake \([^ ]*\).*/\1/p' "$root/.envrc" 2>/dev/null | head -1)
-    case "$ref" in
-      ../Portable-Builder*)
-        ln -s "$(cd "$root/../Portable-Builder" && pwd)" "$probe/Portable-Builder"
-        flake="$probe/Portable-Builder''${ref#../Portable-Builder}"
-        ;;
-    esac
     in_shell() {
       (
         cd "$probe/repo" && env -i HOME="$probe/home" TMPDIR="$probe/tmp" XDG_RUNTIME_DIR="$probe/run" USER="''${USER:-user}" LOGNAME="''${USER:-user}" PATH="$PATH" TERM=dumb \
           NIX_SSL_CERT_FILE="''${NIX_SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}" \
           SSL_CERT_FILE="''${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}" \
-          nix develop "$flake" -c "$@"
+          nix develop "$probe/repo" -c "$@"
       )
     }
     outside_shell() {
