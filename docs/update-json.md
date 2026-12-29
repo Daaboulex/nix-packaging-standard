@@ -30,9 +30,7 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 | `packageFile` | `package.nix` | The file `nix build .#default` centers on. `null` for a repo that builds nothing. |
 | `versionFile` | `packageFile` | The file that holds the version literal. For a commit-tracked package prefer `version.json`. |
 | `versionAttr` | `version` | The attribute to match, as `version = "x"` or as a default argument `<attr> ? "x"`. |
-| `revFile` | `versionFile` | The file that holds the source's `rev` literal. Set it when several `rev` literals exist. |
 | `versionScheme` | `literal` | How the version is written. See below. |
-| `versionBase` | | The fallback base for `unstable-date`. |
 | `majorPattern` | | Turns a new upstream major into a pin. See below. |
 | `hashes` | | The hash fields to rewrite, in dependency order. See below. |
 | `subpackages` | | Attributes of the default package whose own hashes are refreshed too. |
@@ -55,22 +53,20 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 - `tagFilter` is an extended regular expression that pins to one tag namespace when upstream publishes several. The highest matching version wins, so a late release of an older line is no update.
 - The tag search pages through the list until it matches, so a namespace stays reachable behind a high-volume one.
 - A filter that matches nothing fails with `no-matching-tag`.
+- `gitlab-tag` is updated by `nix-update` alone, so it needs `hashes` and takes none of `tagFilter`, `majorPattern`, `pythonRequirements` and `trackOnly`.
 - A GitHub upstream that answers under another owner or name fails with `upstream-moved`, so a renamed or transferred repository is not followed through its redirect.
 - Which type fits which repo: [adopting](adopt.md#which-kind-of-repo).
 
 ## `versionScheme`
 
-For commit-tracked types. Both schemes other than `literal` compare by `rev`.
+For commit-tracked types. `unstable-date` compares by `rev`.
 
 | Value | Writes |
 |---|---|
 | `literal` | Upstream's string verbatim. For a commit type, a bare 7-character hash. |
 | `unstable-date` | `<base>-unstable-<YYYY-MM-DD>`, the nixpkgs convention for a snapshot. `<base>` is upstream's highest numeric tag matching `tagFilter`, fetched again on every bump, and the day is the one upstream committed the snapshot on. |
-| `rev-only` | The `rev`, its hash and date, and leaves the version string alone. For a package whose version is upstream's self-reported value. |
 
-- `versionBase` is read only when upstream publishes no matching tag.
-- A `git-ls-remote` upstream carries no tag dates, so its base is the highest numeric tag.
-- With no tag and no `versionBase`, the base is the current version without its `-unstable-` suffix.
+- An upstream without such a tag keeps the base the current version carries.
 - A tag fetch that errors fails the run. It never falls back to a base that may be stale.
 
 ## `hashes`

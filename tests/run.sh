@@ -4,7 +4,7 @@
 # fixture derivation with the real nix). Guards the three defects fixed 2026-05:
 #   1. tagFilter ignored in github-release  -> foreign namespace ("android/*") selected
 #   2. no trackOnly mode                    -> version-read failure on hand-mirrored repos
-#   3. version clobber + JSON-resident hash -> mesa-style rev-only packages couldn't update
+#   3. version clobber                      -> a commit-tracked package lost its version
 set -uo pipefail
 # why: no test reads standard input, and a socket there makes a bash that starts with an empty environment read the machine's bashrc files
 exec </dev/null
@@ -334,38 +334,28 @@ check "update.yml names a concurrency group" "yes" "$([ -n "$ugroup" ] && echo y
 check "maintenance.yml queues behind update.yml's group" "$ugroup" "$mgroup"
 check "the group is not per workflow" "no" "$(grep -qF 'github.workflow' <<<"$ugroup" && echo yes || echo no)"
 
-# ---- Test 3: rev-only keeps version, bumps rev + JSON-resident hash --------
-echo "Test 3: rev-only preserves version, writes rev + version.json hash"
+echo "Test 3: a commit-tracked update writes version, rev and day beside each other, and the hash the failed build names"
 d="$WORK/t3"
 mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
-  "packageFile": "version.json", "versionScheme": "rev-only",
-  "hashes": [ { "field": "hash", "file": "version.json" } ] }
+  "versionFile": "version.json", "versionScheme": "unstable-date", "hashes": [ "hash" ] }
 JSON
-cat >"$d/version.json" <<'JSON'
-{
-  "rev": "old0000000000000000000000000000000000000a",
-  "hash": "sha256-OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLD=",
-  "version": "26.2.0-devel",
-  "date": "2026-01-01"
-}
-JSON
-NEWREV="$UPSTREAM_REV"
+printf '{ "rev": "old0000000000000000000000000000000000000a", "version": "1.1.0-unstable-2026-01-01", "date": "2026-01-01" }\n' >"$d/version.json"
+printf '{ hash = "sha256-OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLD="; }\n' >"$d/package.nix"
 NEWHASH="sha256-NEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEW="
 cat >"$WORK/mismatch.txt" <<EOF
 error: hash mismatch in fixed-output derivation '/nix/store/zzz-source.drv':
          specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
             got:    $NEWHASH
 EOF
-STUB_GIT_REV="$NEWREV" STUB_NIX_MISMATCH="$WORK/mismatch.txt" run_update "$d"
-check "rev-only exits 0" "0" "$RC"
-check "marketing version kept" "26.2.0-devel" "$(jq -r .version "$d/version.json")"
-check "rev bumped" "$NEWREV" "$(jq -r .rev "$d/version.json")"
-check "JSON-resident hash written" "$NEWHASH" "$(jq -r .hash "$d/version.json")"
-check "new_version is short rev" "${UPSTREAM_REV:0:7}" "$(get "$d" new_version)"
-check "the date beside the rev is the commit's day" "$UPSTREAM_DAY" "$(jq -r .date "$d/version.json")"
+STUB_GIT_REV="$UPSTREAM_REV" STUB_GIT_TAGS="$(printf 'aaa\trefs/tags/v1.2.0\n')" \
+  STUB_NIX_MISMATCH="$WORK/mismatch.txt" run_update "$d"
+check "it exits 0 and names the version it wrote" "0 1.2.0-unstable-$UPSTREAM_DAY" "$RC $(get "$d" new_version)"
+check "version, rev and the commit's day land in version.json" "1.2.0-unstable-$UPSTREAM_DAY $UPSTREAM_REV $UPSTREAM_DAY" \
+  "$(jq -r '"\(.version) \(.rev) \(.date)"' "$d/version.json")"
+check "the hash lands in the .nix file that holds it" "{ hash = \"$NEWHASH\"; }" "$(cat "$d/package.nix")"
 
 echo "Test 4: the updater builds what it updated and runs none of it"
 d="$WORK/t4"
@@ -373,8 +363,7 @@ mkdir -p "$d/.github" "$d/_out/bin"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
-  "packageFile": "version.json", "versionScheme": "rev-only",
-  "hashes": [], "verify": { "binary": "x", "args": "--version" } }
+  "packageFile": "version.json", "hashes": [], "verify": { "binary": "x", "args": "--version" } }
 JSON
 printf '{ "rev": "old0000000000000000000000000000000000000a", "version": "1.0", "date": "x" }\n' >"$d/version.json"
 printf '#!/usr/bin/env bash\ntouch "%s/ran"\n' "$d" >"$d/_out/bin/x"
@@ -383,6 +372,8 @@ ln -s _out "$d/result"
 : >"$d/.nixflag"
 STUB_GIT_REV="$UPSTREAM_REV" run_update "$d"
 check "an update of a repo that still sets verify passes" "0 true" "$RC $(get "$d" updated)"
+check "a commit type without a scheme writes its short hash, its rev and its day" "${UPSTREAM_REV:0:7} $UPSTREAM_REV $UPSTREAM_DAY" \
+  "$(jq -r '"\(.version) \(.rev) \(.date)"' "$d/version.json")"
 check "and the new program never ran on the runner" "no" "$([ -e "$d/ran" ] && echo yes || echo no)"
 
 # ---- Test 5: first-party convention (none + self owner) is a clean no-op ----
@@ -1386,7 +1377,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-commit", "owner": "o", "repo": "r", "branch": "main" },
-  "versionScheme": "unstable-date", "versionBase": "1.1.1",
+  "versionScheme": "unstable-date",
   "packageFile": "package.nix", "hashes": [] }
 JSON
 printf '{\n  version = "1.1.1-unstable-2026-08-01";\n  rev = "old1111111111111111111111111111111111111";\n}\n' >"$d/package.nix"
@@ -1399,7 +1390,7 @@ check "base is upstream's highest release tag, junk and rc excluded" \
 check "derived base is what lands in the package" \
   "1.1.2-unstable-$UPSTREAM_DAY" "$(grep -oP 'version = "\K[^"]+' "$d/package.nix")"
 
-echo "Test 18b: a tagless upstream falls back to versionBase"
+echo "Test 18b: a tagless upstream keeps the base its version carries"
 d="$WORK/t18b"
 mkdir -p "$d/.github"
 cp "$WORK/t18/.github/update.json" "$d/.github/update.json"
@@ -1407,7 +1398,7 @@ printf '{\n  version = "1.1.1-unstable-2026-08-01";\n  rev = "old111111111111111
 printf '[]\n' >"$WORK/t18b-tags.json"
 : >"$d/.nixflag"
 STUB_CURL_FILE="$WORK/t18-commit.json" STUB_CURL_TAGS_FILE="$WORK/t18b-tags.json" run_update "$d"
-check "tagless upstream keeps versionBase" "1.1.1-unstable-$UPSTREAM_DAY" "$(get "$d" new_version)"
+check "the base stays and the day moves" "1.1.1-unstable-$UPSTREAM_DAY" "$(get "$d" new_version)"
 
 echo "Test 18c: a tag fetch error never invents a base"
 d="$WORK/t18c"
@@ -1426,7 +1417,7 @@ mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
 { "package": "x",
   "upstream": { "type": "github-commit", "owner": "o", "repo": "r", "branch": "main" },
-  "versionScheme": "unstable-date", "versionBase": "1.1.1",
+  "versionScheme": "unstable-date",
   "versionFile": "version.json", "hashes": [] }
 JSON
 printf '{ "version": "1.1.2-unstable-2026-08-01", "rev": "%s", "hash": "sha256-x", "date": "2026-08-01" }\n' "$UPSTREAM_REV" >"$d/version.json"
@@ -1533,7 +1524,7 @@ echo "Test 21: a git-ls-remote base comes from upstream's newest release tag"
 d="$WORK/t21"
 mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
-{ "package": "x", "versionScheme": "unstable-date", "versionBase": "0.0.1",
+{ "package": "x", "versionScheme": "unstable-date",
   "upstream": { "type": "git-ls-remote", "url": "u", "branch": "main" },
   "packageFile": "package.nix", "hashes": ["hash"] }
 JSON
@@ -3409,8 +3400,6 @@ release='"upstream": { "type": "github-release", "owner": "o", "repo": "r" }'
 tag='"upstream": { "type": "github-tag", "owner": "o", "repo": "r" }'
 variants='"versionFile": "sources.nix", "variantAssets": { "sourceFile": "sources.nix", "assetPrefix": "" }, "hashes": []'
 marked=$'{\n  version = "1.0";\n  # std:variants-begin\n  # std:variants-end\n}'
-tree_with rev-only-on-a-release '{ "package": "x", '"$release"', "versionScheme": "rev-only", "hashes": [ "hash" ] }' \
-  package.nix '{ version = "1.0"; rev = "aaaaaaa"; hash = "sha256-A"; }'
 tree_with unstable-date-on-a-tag '{ "package": "x", '"$tag"', "versionScheme": "unstable-date", "hashes": [ "hash" ] }' \
   package.nix '{ version = "1.0-unstable-2026-01-01"; rev = "aaaaaaa"; hash = "sha256-A"; }'
 tree_with variants-on-a-tag '{ "package": "x", '"$tag"', '"$variants"' }' sources.nix "$marked"
@@ -3419,7 +3408,10 @@ tree_with requirements-without-marker '{ "package": "x", '"$release"', "hashes":
   package.nix '{ version = "1.0"; }' env.nix 'ps: [ ps.requests ]'
 tree_with ledger-off-github '{ "package": "x", "upstream": { "type": "git-ls-remote", "url": "u" }, "trackOnly": true, "hashes": [] }' \
   upstream-version.json '{ "commit": "aaaaaaa", "files": { "a.c": { "decision": "ported" } } }'
-for t in rev-only-on-a-release unstable-date-on-a-tag variants-on-a-tag variants-without-markers requirements-without-marker ledger-off-github; do
+gitlab='"upstream": { "type": "gitlab-tag", "project": "o/r"'
+tree_with gitlab-with-a-filter '{ "package": "x", '"$gitlab"', "tagFilter": "^1" }, "hashes": [ "hash" ] }' package.nix '{ version = "1.0"; hash = "sha256-A"; }'
+tree_with gitlab-without-hashes '{ "package": "x", '"$gitlab"' }, "hashes": [] }' package.nix '{ version = "1.0"; }'
+for t in gitlab-with-a-filter gitlab-without-hashes unstable-date-on-a-tag variants-on-a-tag variants-without-markers requirements-without-marker ledger-off-github; do
   validated "$d/$t"
   check "$t: refused as a config error before any fetch" "rc=1 error=config-error calls=0" "$(verdict "$d/$t")"
 done

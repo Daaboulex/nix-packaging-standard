@@ -164,11 +164,11 @@ replace_version_literal() {
 # read_current_rev — the package's own src rev, from either shape a repo may
 # carry it in: a `rev = "..."` Nix literal, or version.json's .rev key.
 read_current_rev() {
-  [ -f "$REV_FILE" ] || return 0
-  if [[ "$REV_FILE" == *.json ]]; then
-    jq -r '.rev // empty' "$REV_FILE" 2>/dev/null || true
+  [ -f "$VERSION_FILE" ] || return 0
+  if [[ "$VERSION_FILE" == *.json ]]; then
+    jq -r '.rev // empty' "$VERSION_FILE" 2>/dev/null || true
   else
-    grep -oP 'rev\s*=\s*"\K[^"]+' "$REV_FILE" 2>/dev/null | head -1 || true
+    grep -oP 'rev\s*=\s*"\K[^"]+' "$VERSION_FILE" 2>/dev/null | head -1 || true
   fi
 }
 
@@ -193,11 +193,6 @@ VERSION_ATTR_RE=$(re_esc "$VERSION_ATTR")
 # "unstable-date" writes "<latest-tag>-unstable-<YYYY-MM-DD>" for
 # commit-tracked repos (nixpkgs VCS-snapshot convention) — see below.
 VERSION_SCHEME=$(echo "$CONFIG" | jq -r '.versionScheme // "literal"')
-# revFile: file holding the package's own src `rev` literal (commit-tracked
-# upstreams). Defaults to the version file; set it explicitly when a repo
-# carries several `rev = "..."` literals (e.g. a bundled dependency's rev)
-# so the updater bumps the package src rev and not a dependency's.
-REV_FILE=$(echo "$CONFIG" | jq -r --arg d "$VERSION_FILE" '.revFile // $d')
 # tagFilter: ERE matched against release/tag names for github-release and
 # github-tag types (default ".*"). Lets a repo whose upstream publishes tags in
 # several namespaces (desktop "2026.2" vs "android/2026.5") pin to the ones it
@@ -321,9 +316,7 @@ else
   CURRENT_VERSION=$(grep -oP "(?<![A-Za-z_])${VERSION_ATTR_RE}\s*[?=]\s*\"\K[^\"]+" \
     "$VERSION_FILE" 2>/dev/null | head -1 || true)
 fi
-# rev-only reads its identity from the rev later, so an empty version literal is
-# tolerable there; every other scheme needs a readable current version.
-if [ -z "$CURRENT_VERSION" ] && [ "$VERSION_SCHEME" != "rev-only" ]; then
+if [ -z "$CURRENT_VERSION" ]; then
   if [ "$TRACK_ONLY" = "true" ]; then
     err "trackOnly: could not read marker '$TRACK_KEY' from '$TRACK_FILE'"
   else
@@ -333,13 +326,11 @@ if [ -z "$CURRENT_VERSION" ] && [ "$VERSION_SCHEME" != "rev-only" ]; then
   output "error_type" "version-read"
   exit 1
 fi
-if [ -n "$CURRENT_VERSION" ]; then
-  output "old_version" "$CURRENT_VERSION"
-  if [ "$TRACK_ONLY" = "true" ]; then
-    log "Current marker: $CURRENT_VERSION ($TRACK_KEY in $TRACK_FILE)"
-  else
-    log "Current version: $CURRENT_VERSION ($VERSION_ATTR in $VERSION_FILE)"
-  fi
+output "old_version" "$CURRENT_VERSION"
+if [ "$TRACK_ONLY" = "true" ]; then
+  log "Current marker: $CURRENT_VERSION ($TRACK_KEY in $TRACK_FILE)"
+else
+  log "Current version: $CURRENT_VERSION ($VERSION_ATTR in $VERSION_FILE)"
 fi
 
 LEDGER=""
@@ -352,7 +343,7 @@ if [ -n "$LEDGER" ] && [ "$UPSTREAM_TYPE" != "github-commit" ]; then
   output "error_type" "config-error"
   exit 1
 fi
-if [ "$VERSION_SCHEME" = "unstable-date" ] || [ "$VERSION_SCHEME" = "rev-only" ]; then
+if [ "$VERSION_SCHEME" = "unstable-date" ]; then
   case "$UPSTREAM_TYPE" in
   github-commit | git-ls-remote) ;;
   *)
@@ -390,6 +381,19 @@ if [ -n "$PYREQ_FILE" ]; then
     exit 1
   fi
 fi
+MAJOR_PATTERN=$(echo "$CONFIG" | jq -r '.majorPattern // empty')
+NIX_UPDATE_DOES_IT=no
+if [ -z "$VARIANT_ASSETS" ] && [ "$TRACK_ONLY" != "true" ] &&
+  [ -z "$PYREQ_FILE" ] && [ "$VERSION_SCHEME" = "literal" ] &&
+  [ "$TAG_FILTER" = ".*" ] && [ -z "$MAJOR_PATTERN" ] && [ "$DECLARED_HASHES" -gt 0 ]; then
+  NIX_UPDATE_DOES_IT=yes
+fi
+if [ "$UPSTREAM_TYPE" = "gitlab-tag" ] && [ "$NIX_UPDATE_DOES_IT" = no ]; then
+  err "upstream type 'gitlab-tag' is updated by nix-update alone: declare hashes[], and set none of upstream.tagFilter, majorPattern, pythonRequirements and trackOnly"
+  output "updated" "false"
+  output "error_type" "config-error"
+  exit 1
+fi
 
 if [ "$MODE" = check-config ]; then
   log "Config valid: every check the updater makes before it fetches passed"
@@ -406,15 +410,12 @@ fi
 # (source, cargoHash/vendorStaging, vendorHash, npmDepsHash) -- for a plain
 # repo. The fleet-specific modes handled below do what nix-update cannot and
 # keep the full path: variantAssets (multi-arch prebuilt), pythonRequirements
-# (env+source), the unstable-date / rev-only version schemes, a tagFilter
+# (env+source), the unstable-date version scheme, a tagFilter
 # namespace, majorPattern (the outgoing major is pinned before the version
 # moves) and trackOnly. A plain repo is the shim: nix-update, then the
 # same verification chain. NIX_UPDATE lets the test suite stub the tool.
-MAJOR_PATTERN=$(echo "$CONFIG" | jq -r '.majorPattern // empty')
 NIX_UPDATE=${NIX_UPDATE:-"nix run --inputs-from . nixpkgs#nix-update --"}
-if [ -z "$VARIANT_ASSETS" ] && [ "$TRACK_ONLY" != "true" ] &&
-  [ -z "$PYREQ_FILE" ] && [ "$VERSION_SCHEME" = "literal" ] &&
-  [ "$TAG_FILTER" = ".*" ] && [ -z "$MAJOR_PATTERN" ] && [ "$DECLARED_HASHES" -gt 0 ]; then
+if [ "$NIX_UPDATE_DOES_IT" = yes ]; then
   log "Standard case: delegating detection + hashes to nix-update"
   # --override-filename points nix-update at the file that holds the version
   # literal: by default it rewrites the file that defines the package, and a
@@ -652,19 +653,6 @@ github-commit)
   output "upstream_url" "https://github.com/$OWNER/$REPO/commit/$LATEST_COMMIT"
   ;;
 
-gitlab-tag)
-  HOST=$(echo "$CONFIG" | jq -r '.upstream.host // "gitlab.com"')
-  PROJECT=$(echo "$CONFIG" | jq -r '.upstream.project')
-  ENCODED="${PROJECT//\//%2F}"
-  LATEST_TAG=$(fetch_latest "curl -sSfL 'https://$HOST/api/v4/projects/$ENCODED/repository/tags?per_page=1' | jq -r '.[0].name'") || {
-    warn "Failed to fetch tags from $PROJECT"
-    output "updated" "false"
-    exit 2
-  }
-  LATEST_VERSION="${LATEST_TAG#v}"
-  output "upstream_url" "https://$HOST/$PROJECT/-/releases/$LATEST_TAG"
-  ;;
-
 git-ls-remote)
   URL=$(echo "$CONFIG" | jq -r '.upstream.url')
   BRANCH=$(echo "$CONFIG" | jq -r '.upstream.branch // "main"')
@@ -780,8 +768,8 @@ fi
 # is not orderable by builtins.compareVersions. "unstable-date" instead
 # writes "<base>-unstable-<YYYY-MM-DD>" (the nixpkgs VCS-snapshot
 # convention). The base is upstream's highest tagFilter-matching tag, refetched
-# on every bump, so a new release cannot leave it understating the snapshot;
-# update.json `versionBase` is the fallback for a tagless upstream.
+# on every bump, so a new release cannot leave it understating the snapshot.
+# A tagless upstream keeps the base the current version carries.
 # why: two commits of one day share a version string, so the rev decides whether upstream moved
 if [ "$VERSION_SCHEME" = "unstable-date" ] && [ "$MODE" != rehearse ]; then
   CURRENT_REV=$(read_current_rev)
@@ -816,43 +804,16 @@ if [ "$VERSION_SCHEME" = "unstable-date" ] && [ "$MODE" != rehearse ]; then
       { grep -E "$TAG_FILTER" || true; } |
       { grep -E '^[0-9]+(\.[0-9]+)*$' || true; } | sort -V | tail -1)
   fi
-  [ -z "$BASE" ] && BASE=$(echo "$CONFIG" | jq -r '.versionBase // empty')
   [ -z "$BASE" ] && BASE="${CURRENT_VERSION%%-unstable-*}"
-  if [ -z "$BASE" ]; then
-    err "versionScheme 'unstable-date': upstream published no tag, update.json has no versionBase, and the current version is empty"
-    output "updated" "false"
-    output "error_type" "config-error"
-    exit 1
-  fi
   read_commit_day
   LATEST_VERSION="${BASE}-unstable-$COMMIT_DAY"
-fi
-
-# --- versionScheme: rev-only --------------------------------------------
-# Git-snapshot packages (e.g. mesa-git) keep a human-set marketing `version`
-# (the upstream's self-reported version, bumped manually) alongside a rev+hash
-# that track every commit. "rev-only" bumps rev (and hash + date) and leaves
-# `version` untouched; comparison is by rev so the unchanged version string
-# never gates. WRITE_VERSION drives the writer below.
-WRITE_VERSION=1
-if [ "$VERSION_SCHEME" = "rev-only" ] && [ "$MODE" != rehearse ]; then
-  WRITE_VERSION=0
-  CURRENT_REV=$(read_current_rev)
-  if [ -n "$CURRENT_REV" ] && [ "$CURRENT_REV" = "$FULL_REV" ]; then
-    log "Already up to date (rev $FULL_REV)"
-    output "updated" "false"
-    exit 0
-  fi
-  # Identity for this scheme is the rev, not the (unchanged) version string.
-  output "old_version" "${CURRENT_REV:0:7}"
-  LATEST_VERSION="${FULL_REV:0:7}"
 fi
 
 log "Latest version: $LATEST_VERSION"
 output "new_version" "$LATEST_VERSION"
 
 # --- Compare -------------------------------------------------------------
-if [ "$MODE" != rehearse ] && [ "$VERSION_SCHEME" != "unstable-date" ] && [ "$VERSION_SCHEME" != "rev-only" ] && [ "$CURRENT_VERSION" = "$LATEST_VERSION" ]; then
+if [ "$MODE" != rehearse ] && [ "$VERSION_SCHEME" != "unstable-date" ] && [ "$CURRENT_VERSION" = "$LATEST_VERSION" ]; then
   log "Already up to date"
   output "updated" "false"
   exit 0
@@ -870,7 +831,7 @@ output "updated" "true"
 # release leaving the rolling block is copied into the pins block first, so
 # the v<major> channel keeps resolving with no hand edit. Both blocks are
 # marker-delimited in versionFile, the way the variants block is.
-if [ -n "$MAJOR_PATTERN" ] && [ "$WRITE_VERSION" -eq 1 ] && [ "$MODE" != rehearse ]; then
+if [ -n "$MAJOR_PATTERN" ] && [ "$MODE" != rehearse ]; then
   major_of() { printf '%s\n' "$1" | sed -nE "s|^${MAJOR_PATTERN}\$|\\1|p"; }
   CUR_MAJOR=$(major_of "$CURRENT_VERSION")
   NEW_MAJOR=$(major_of "$LATEST_VERSION")
@@ -913,24 +874,15 @@ if [ "$MODE" = rehearse ]; then
   log "Rehearsal: the pinned version and rev stay as committed"
 elif [ "$VERSION_FILE" = "version.json" ]; then
   DAY="${COMMIT_DAY:-$(date -u +%Y-%m-%d)}"
-  if [ "$WRITE_VERSION" -eq 1 ]; then
-    jq --arg v "$LATEST_VERSION" --arg r "${FULL_REV:-$LATEST_VERSION}" --arg day "$DAY" \
-      '.version = $v | .rev = $r | .date = $day' \
-      version.json >version.json.tmp && mv version.json.tmp version.json
-  else
-    # rev-only: bump rev + date, keep the human-set version string.
-    jq --arg r "${FULL_REV:-$LATEST_VERSION}" --arg day "$DAY" \
-      '.rev = $r | .date = $day' \
-      version.json >version.json.tmp && mv version.json.tmp version.json
-  fi
+  jq --arg v "$LATEST_VERSION" --arg r "${FULL_REV:-$LATEST_VERSION}" --arg day "$DAY" \
+    '.version = $v | .rev = $r | .date = $day' \
+    version.json >version.json.tmp && mv version.json.tmp version.json
 else
-  if [ "$WRITE_VERSION" -eq 1 ]; then
-    replace_version_literal "$CURRENT_VERSION" "$LATEST_VERSION"
-  fi
-  # Commit-tracked repos: also bump the `rev` attr in the configured file.
-  if [ -n "$FULL_REV" ] && [ -f "$REV_FILE" ]; then
-    CUR_REV=$(grep -oP 'rev\s*=\s*"\K[^"]+' "$REV_FILE" | head -1 || true)
-    [ -n "$CUR_REV" ] && sed -i "s|rev = \"$CUR_REV\"|rev = \"$FULL_REV\"|" "$REV_FILE"
+  replace_version_literal "$CURRENT_VERSION" "$LATEST_VERSION"
+  # Commit-tracked repos: also bump the `rev` attr beside the version.
+  if [ -n "$FULL_REV" ]; then
+    CUR_REV=$(read_current_rev)
+    [ -n "$CUR_REV" ] && sed -i "s|rev = \"$CUR_REV\"|rev = \"$FULL_REV\"|" "$VERSION_FILE"
   fi
 fi
 
@@ -1057,13 +1009,7 @@ done
 set_hash() {
   local field_re
   field_re=$(re_esc "$1")
-  if [[ "$2" == *.json ]]; then
-    # JSON-resident hash (e.g. version.json `"hash": "sha256-..."`): swap the
-    # value via the `"key":` form, leaving the file's formatting intact.
-    sed -i -E "0,/\"${field_re}\"[[:space:]]*:[[:space:]]*\"sha256-[^\"]*\"/{s|(\"${field_re}\"[[:space:]]*:[[:space:]]*)\"sha256-[^\"]*\"|\1\"${3}\"|}" "$2"
-  else
-    sed -i -E "0,/${field_re}[[:space:]]*[?=][[:space:]]*\"sha256-[^\"]*\"/{s|(${field_re}[[:space:]]*[?=][[:space:]]*)\"sha256-[^\"]*\"|\1\"${3}\"|}" "$2"
-  fi
+  sed -i -E "0,/${field_re}[[:space:]]*[?=][[:space:]]*\"sha256-[^\"]*\"/{s|(${field_re}[[:space:]]*[?=][[:space:]]*)\"sha256-[^\"]*\"|\1\"${3}\"|}" "$2"
 }
 
 if [ "${#HF_FIELD[@]}" -gt 0 ]; then
@@ -1205,7 +1151,7 @@ if ! nix build .#default --no-link --print-build-logs --keep-going 2>&1; then
   exit 1
 fi
 
-if [ "$MODE" = rehearse ] && ! rehearsal_matches_commit "${CURRENT_VERSION:-$(read_current_rev)}"; then
+if [ "$MODE" = rehearse ] && ! rehearsal_matches_commit "$CURRENT_VERSION"; then
   exit 1
 fi
 log "Update verified: $CURRENT_VERSION -> $LATEST_VERSION"

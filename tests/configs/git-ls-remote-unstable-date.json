@@ -5,7 +5,9 @@
     "url": "https://gitlab.example.org/acme/example.git",
     "branch": "main"
   },
-  "packageFile": "version.json",
-  "versionScheme": "rev-only",
-  "hashes": [{ "field": "hash", "file": "version.json" }]
+  "packageFile": "package.nix",
+  "versionScheme": "unstable-date",
+  "hashes": [
+    "hash"
+  ]
 }

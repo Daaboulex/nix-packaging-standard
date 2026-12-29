@@ -11,5 +11,5 @@ For a package that follows an upstream branch instead of its releases, named `*-
 | When configure fails, compare the date of the pin with the version nixpkgs ships first. | The recipe is written for that version, so an older pin breaks on what upstream added since. |
 | Package every dependency, and test real features end to end. | Nobody tested the commit before it arrives here. |
 
-In `.github/update.json` such a repo uses a commit-tracked upstream type with `versionScheme` `unstable-date` or `rev-only`.
+In `.github/update.json` such a repo uses a commit-tracked upstream type with `versionScheme` `unstable-date`.
 See [update.json](../update-json.md).
