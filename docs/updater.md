@@ -49,7 +49,8 @@ Maintenance rehearses the update on its cadence, so an updater that broke shows 
 | The rewrite | Means | Result |
 |---|---|---|
 | Equals `HEAD` | The updater still reproduces the pin. | Exit 0. |
-| Differs, and a hash appeared or is gone | Upstream re-released under the pinned version. | Exit 1, `upstream-rerelease-hash-mismatch`. |
+| Differs, and a pinned hash is gone | Upstream re-released under the pinned version. | Exit 1, `upstream-rerelease-hash-mismatch`. |
+| Differs, and every pinned hash is kept beside a new one | Upstream added a source to the pinned release, such as one more variant. | Exit 0. The rewrite stays in the tree and lands with the lock. |
 | Differs, and every file's set of hashes is unchanged | The updater now writes the same sources differently. | Exit 0. The rewrite stays in the tree and lands with the lock. |
 | A declared hash was never fetched | The hash field is not reached by `.#default`. | `hash-extraction`, naming the field and its file. |
 

@@ -4840,7 +4840,7 @@ check "a last step fails the job when a message was refused" "1" \
 check "and that step comes after the build" "yes" \
   "$(awk '/^      - name: Build the checks this push changed/ { b = NR } /^      - name: Fail the job when a commit message was refused/ { f = NR } END { print (b && f && f > b ? "yes" : "no") }' "$ci")"
 
-echo "Test 82: a rehearsal whose rewrite keeps every pinned hash keeps the rewrite as the updater's own, and one that moves a hash fails as a re-release"
+echo "Test 82: a rehearsal whose rewrite keeps every pinned hash keeps the rewrite, also when upstream added a source, and one that moves a hash fails as a re-release"
 d="$WORK/t82"
 mkdir -p "$d"
 a="https://example.invalid/GE-Proton11-3/GE-Proton11-3-aarch64.tar.gz"
@@ -4876,6 +4876,17 @@ GITHUB_OUTPUT="$d/out.env" bash "$CLASSIFY" "$d/moved/log" updater-error >/dev/n
 check "the same rewrite with one hash moved fails as a source whose content moved under its pin, with no notice" \
   "1 upstream-rerelease-hash-mismatch upstream-rerelease-hash-mismatch 0" \
   "$RC $(get "$d/moved" error_type) $(get "$d" class) $(grep -c '^::notice::' "$d/moved/log")"
+mkdir -p "$d/added/.github"
+cp "$WORK/t14/.github/update.json" "$d/added/.github/update.json"
+printf '{\n  version = "GE-Proton11-3";\n  # std:variants-begin\n  variants = {\n    x86_64 = "%s";\n  };\n  # std:variants-end\n}\n' "$(prefetched "$x")" >"$d/added/sources.nix"
+: >"$d/added/package.nix"
+committed "$d/added"
+: >"$d/added/.nixflag"
+STUB_CURL_FILE="$d/releases.json" run_update "$d/added" --rehearse
+check "a rewrite that keeps every pinned hash and adds a variant upstream published since passes the rehearsal, with no error class" "0 " "$RC $(get "$d/added" error_type)"
+check "the added variant stays in the tree for the lock update to carry" "sources.nix 1" "$(git -C "$d/added" diff --name-only HEAD) $(grep -cF "url = \"$a\";" "$d/added/sources.nix")"
+check "and a notice says upstream added a source to the pinned release" "1" \
+  "$(grep -c '^::notice::rehearsal: upstream added a source to the pinned GE-Proton11-3, which sources\.nix now holds' "$d/added/log")"
 mkdir -p "$d/requirements/.github"
 cp "$WORK/t9/.github/update.json" "$d/requirements/.github/update.json"
 printf '{ "version": "2026.1", "rev": "x", "hash": "sha256-x", "date": "x" }\n' >"$d/requirements/version.json"

@@ -401,7 +401,7 @@ jobs:
             why="$why These temporary fixes healed and were removed with the files they own: ${HEALED}."
           fi
           if [ -n "$REGENERATED" ]; then
-            why="$why The updater this lock pins writes these files differently from the same sources, so they were regenerated and built with it: ${REGENERATED}."
+            why="$why The rehearsal of the update rewrote these files with every pinned hash kept, so they were regenerated and built with it: ${REGENERATED}."
           fi
           git commit -m "chore(flake): update flake.lock" -m "$(fold -s -w 72 <<<"$why")" \
             -m "Test: the flake checks, built by the run that made this commit"
