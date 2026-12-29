@@ -529,9 +529,15 @@ read_commit_day() {
   }
 }
 
+# why: upstream may publish an older line after a newer one, and sort alone would put a prerelease after its release
+highest_version() {
+  sed -E 'h; s/^v//; s/-(alpha|beta|pre|rc)/~\1/; G; s/\n/ /' | sort -k1,1V | tail -1 | cut -d' ' -f2
+}
+
 # fetch_paged_match <api-url-with-per_page> <jq-selector> — page through a
-# GitHub list endpoint until <jq-selector> (given $f = tagFilter) yields a
-# value. A repo publishing several tag namespaces can push the tracked one far
+# GitHub list endpoint until <jq-selector> (given $f = tagFilter) yields
+# names, and take the highest version among that page's.
+# A repo publishing several tag namespaces can push the tracked one far
 # past the first page (CachyOS/wine-cachyos carries ~370 rolling experimental-*
 # tags ahead of the newest *-wine build tag), and a single-page fetch would
 # report "no match" forever, failing every scheduled run. Stops at the first
@@ -548,7 +554,7 @@ fetch_paged_match() {
   while [ "$page" -le "$TAG_PAGE_LIMIT" ]; do
     body=$(fetch_latest "github_api '$url&page=$page'") || return 2
     PAGED_BODY="$body"
-    PAGED_MATCH=$(echo "$body" | jq -r --arg f "$TAG_FILTER" "$selector")
+    PAGED_MATCH=$(jq -r --arg f "$TAG_FILTER" "$selector" <<<"$body" | highest_version)
     [ -n "$PAGED_MATCH" ] && return 0
     [ "$(echo "$body" | jq -r 'length')" -lt 100 ] && return 1
     page=$((page + 1))
@@ -579,15 +585,15 @@ github-release)
   OWNER=$(echo "$CONFIG" | jq -r '.upstream.owner')
   REPO=$(echo "$CONFIG" | jq -r '.upstream.repo')
   require_upstream_home "$OWNER" "$REPO"
-  # Pull the release list (newest first) and pick the newest published,
-  # non-draft, non-prerelease tag whose name matches tagFilter. Filtering the
-  # list — not trusting /releases/latest — is what lets a repo ignore a foreign
-  # release namespace; GitHub's "latest" flag can point at any of them.
+  # Pull the release list and pick the highest non-draft, non-prerelease tag
+  # whose name matches tagFilter. Filtering the list — not trusting
+  # /releases/latest — is what lets a repo ignore a foreign release namespace;
+  # GitHub's "latest" flag can point at any of them.
   RC=0
   # shellcheck disable=SC2016  # $f is a jq variable (--arg f), not a shell one
   fetch_paged_match \
     "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100" \
-    'map(select((.draft | not) and (.prerelease | not)) | .tag_name | select(test($f)))[0] // empty' || RC=$?
+    '.[] | select((.draft | not) and (.prerelease | not)) | .tag_name | select(test($f))' || RC=$?
   if [ "$RC" -eq 2 ]; then
     warn "Failed to fetch releases from $OWNER/$REPO"
     output "updated" "false"
@@ -613,7 +619,7 @@ github-tag)
   # shellcheck disable=SC2016  # $f is a jq variable (--arg f), not a shell one
   fetch_paged_match \
     "https://api.github.com/repos/$OWNER/$REPO/tags?per_page=100" \
-    'map(.name | select(test($f)))[0] // empty' || RC=$?
+    '.[].name | select(test($f))' || RC=$?
   if [ "$RC" -eq 2 ]; then
     warn "Failed to fetch tags from $OWNER/$REPO"
     output "updated" "false"
@@ -773,7 +779,7 @@ fi
 # Commit-tracked repos default to a bare 7-char SHA as the version, which
 # is not orderable by builtins.compareVersions. "unstable-date" instead
 # writes "<base>-unstable-<YYYY-MM-DD>" (the nixpkgs VCS-snapshot
-# convention). The base is upstream's newest tagFilter-matching tag, refetched
+# convention). The base is upstream's highest tagFilter-matching tag, refetched
 # on every bump, so a new release cannot leave it understating the snapshot;
 # update.json `versionBase` is the fallback for a tagless upstream.
 # why: two commits of one day share a version string, so the rev decides whether upstream moved
@@ -790,7 +796,7 @@ if [ "$VERSION_SCHEME" = "unstable-date" ] && [ "$MODE" != rehearse ]; then
     # shellcheck disable=SC2016  # $f is a jq variable (--arg f), not a shell one
     fetch_paged_match \
       "https://api.github.com/repos/$OWNER/$REPO/tags?per_page=100" \
-      'map(.name | select(test($f)))[0] // empty' || RC=$?
+      '.[].name | select(test($f)) | select(test("^v?[0-9]+([.][0-9]+)*$"))' || RC=$?
     if [ "$RC" -eq 2 ]; then
       warn "Failed to fetch tags from $OWNER/$REPO"
       output "updated" "false"
@@ -798,10 +804,9 @@ if [ "$VERSION_SCHEME" = "unstable-date" ] && [ "$MODE" != rehearse ]; then
     fi
     [ -n "$PAGED_MATCH" ] && BASE="${PAGED_MATCH#v}"
   elif [ "$UPSTREAM_TYPE" = "git-ls-remote" ]; then
-    # ls-remote carries no dates, so the newest tag is the highest version
-    # rather than the most recently created one. The shape filter is what makes
-    # that safe: an upstream carrying a tag like test-tag2 or 0.0.3.git sorts it
-    # above every release, and the base would then be junk.
+    # The shape filter is what makes the highest tag safe: an upstream carrying a
+    # tag like test-tag2 or 0.0.3.git sorts it above every release, and the base
+    # would then be junk.
     TAGS=$(fetch_latest "git ls-remote --tags --refs '$URL'") || {
       warn "Failed to fetch tags from $URL"
       output "updated" "false"

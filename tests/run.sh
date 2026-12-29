@@ -1220,6 +1220,30 @@ check "the log names where it answers now" "yes" "$(if grep -q 'new-home/r' "$d/
 STUB_CURL_HOME="O/R" STUB_CURL_PAGE_DIR="$d/pages" run_update "$d"
 check "the same name in another case is not a move" "0" "$RC"
 
+echo "Test 15d: the highest version is the newest, not the one published last"
+d="$WORK/t15d"
+mkdir -p "$d/.github"
+cat >"$d/.github/update.json" <<'JSON'
+{ "package": "x",
+  "upstream": { "type": "github-release", "owner": "o", "repo": "r" },
+  "packageFile": "package.nix", "hashes": [] }
+JSON
+newest_beside() { # newest_beside <pinned> <tag, the last published first>...
+  printf 'version = "%s";\n' "$1" >"$d/package.nix"
+  shift
+  printf '%s\n' "$@" | jq -nR '[inputs | {tag_name: ., draft: false, prerelease: false}]' >"$d/releases.json"
+  : >"$d/.nixflag"
+  STUB_CURL_FILE="$d/releases.json" run_update "$d"
+  echo "$(get "$d" new_version) $(get "$d" updated)"
+}
+check "a last release of an older line is no update" "cachyos-11.0-20260601-slr false" \
+  "$(newest_beside cachyos-11.0-20260601-slr cachyos-10.0-sunset-slr cachyos-11.0-20260601-slr)"
+check "and does not hide the newer release under it" "cachyos-11.0-20260602-slr true" \
+  "$(newest_beside cachyos-11.0-20260601-slr cachyos-10.0-sunset-slr cachyos-11.0-20260602-slr cachyos-11.0-20260601-slr)"
+check "a release follows its own beta" "1.5.0 true" "$(newest_beside 1.5.0-beta.16 1.5.0 1.5.0-beta.16)"
+check "and a late beta does not follow its release" "1.5.0 false" "$(newest_beside 1.5.0 1.5.0-beta.17 1.5.0)"
+check "a leading v changes no order" "1.10.0 true" "$(newest_beside 1.9.0 1.9.1 v1.10.0 1.9.0)"
+
 # ---- Test 16: standard case delegates to the nix-update shim ---------------
 # A plain repo (declared hashes, literal scheme, no tagFilter / variantAssets /
 # pythonRequirements / trackOnly) skips the full detection+hash path and calls
@@ -1356,7 +1380,7 @@ check "check catches tracked+ignored file" ".claude/settings.json" "$GOT"
 
 # ---- Tests 18: unstable-date base tracks upstream's tags --------------------
 
-echo "Test 18: unstable-date takes its base from upstream's newest tag and its day from the commit"
+echo "Test 18: unstable-date takes its base from upstream's highest release tag and its day from the commit"
 d="$WORK/t18"
 mkdir -p "$d/.github"
 cat >"$d/.github/update.json" <<'JSON'
@@ -1367,10 +1391,10 @@ cat >"$d/.github/update.json" <<'JSON'
 JSON
 printf '{\n  version = "1.1.1-unstable-2026-08-01";\n  rev = "old1111111111111111111111111111111111111";\n}\n' >"$d/package.nix"
 printf '{ "sha": "%s" }\n' "$UPSTREAM_REV" >"$WORK/t18-commit.json"
-printf '[{"name":"v1.1.2"},{"name":"v1.1.1"},{"name":"v1.1.0"}]\n' >"$WORK/t18-tags.json"
+printf '[{"name":"test-tag2"},{"name":"v1.2.0-rc1"},{"name":"v1.1.1"},{"name":"v1.1.2"},{"name":"v1.1.0"}]\n' >"$WORK/t18-tags.json"
 : >"$d/.nixflag"
 STUB_CURL_FILE="$WORK/t18-commit.json" STUB_CURL_TAGS_FILE="$WORK/t18-tags.json" run_update "$d"
-check "base is upstream's newest tag, not the declared versionBase" \
+check "base is upstream's highest release tag, junk and rc excluded" \
   "1.1.2-unstable-$UPSTREAM_DAY" "$(get "$d" new_version)"
 check "derived base is what lands in the package" \
   "1.1.2-unstable-$UPSTREAM_DAY" "$(grep -oP 'version = "\K[^"]+' "$d/package.nix")"

@@ -52,7 +52,7 @@ One file per repo declares what the updater, the fleet scripts and GitHub's meta
 | `none` | | `owner`, `repo` when the repo is your own software |
 
 - `branch` defaults to `main`.
-- `tagFilter` is an extended regular expression that pins to one tag namespace when upstream publishes several. The newest matching tag wins.
+- `tagFilter` is an extended regular expression that pins to one tag namespace when upstream publishes several. The highest matching version wins, so a late release of an older line is no update.
 - The tag search pages through the list until it matches, so a namespace stays reachable behind a high-volume one.
 - A filter that matches nothing fails with `no-matching-tag`.
 - A GitHub upstream that answers under another owner or name fails with `upstream-moved`, so a renamed or transferred repository is not followed through its redirect.
@@ -65,7 +65,7 @@ For commit-tracked types. Both schemes other than `literal` compare by `rev`.
 | Value | Writes |
 |---|---|
 | `literal` | Upstream's string verbatim. For a commit type, a bare 7-character hash. |
-| `unstable-date` | `<base>-unstable-<YYYY-MM-DD>`, the nixpkgs convention for a snapshot. `<base>` is upstream's newest tag matching `tagFilter`, fetched again on every bump, and the day is the one upstream committed the snapshot on. |
+| `unstable-date` | `<base>-unstable-<YYYY-MM-DD>`, the nixpkgs convention for a snapshot. `<base>` is upstream's highest numeric tag matching `tagFilter`, fetched again on every bump, and the day is the one upstream committed the snapshot on. |
 | `rev-only` | The `rev`, its hash and date, and leaves the version string alone. For a package whose version is upstream's self-reported value. |
 
 - `versionBase` is read only when upstream publishes no matching tag.
