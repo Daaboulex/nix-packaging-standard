@@ -11,6 +11,5 @@ updates:
       prefix: "ci"
       include: "scope"
     labels:
-      - "dependencies"
-      - "github-actions"
+      - "maintenance"
     open-pull-requests-limit: 5
