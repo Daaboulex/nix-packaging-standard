@@ -83,6 +83,7 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 |---|---|
 | The compositor shows a top-level window of the program, and it still runs `seconds` later | Pass, and the log says whether the window came through Wayland or X11 |
 | The program runs for `windowSeconds` and shows no window | Fail |
+| The window came through Wayland and names an application that is no menu entry of `app`, neither by file name nor by `StartupWMClass` | Fail: a desktop shows such a window without its icon and apart from its launcher |
 | The program exits, with or without a window | Fail, with its exit status and its output |
 
 - `program` names the window's program where it is not `meta.mainProgram`. The default is `lib.getExe app`.

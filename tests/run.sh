@@ -5843,6 +5843,17 @@ check "with absent, a program that shows its window and asked for a command in v
   "$? $(grep -c '^gui-starts-bare.*showed a top-level window on Wayland' "$d/asks.log") $(grep -c '^gui-starts-bare.*FAIL: the program asked for the command lspci and' "$d/asks.log")"
 nix build --no-link -L --impure --expr "$(started_bare "$asks_first" 60 'absent.lspci = "no GPU here";')" >"$d/declared.log" 2>&1
 check "with that command declared absent it passes" "0" "$?"
+with_entry() {
+  printf 'import (/. + "%s/tests/fixtures/window-entry.nix") { nixpkgs = /. + "%s"; standard = /. + "%s"; entry = "%s"; class = "%s"; }' \
+    "$standard_root" "$pinned_nixpkgs" "$standard_root" "$1" "${2:-}"
+}
+nix build --no-link -L --impure --expr "$(with_entry flower)" >"$d/no-entry.log" 2>&1
+check "a window whose application is no menu entry of the package fails, and the failure names it" "1 1" \
+  "$? $(grep -c '^gui-starts-bare.*FAIL: the window of flower names org.freedesktop.weston.flower as its application' "$d/no-entry.log")"
+nix build --no-link --impure --expr "$(with_entry org.freedesktop.weston.flower)" >"$d/entry.log" 2>&1
+check "one whose menu entry has the application's name passes" "0" "$?"
+nix build --no-link --impure --expr "$(with_entry flower org.freedesktop.weston.flower)" >"$d/class.log" 2>&1
+check "so does one whose menu entry names the application as StartupWMClass" "0" "$?"
 check "the standard builds the helper as a check of its own, so CI runs it in the sandbox on every system it builds" "1" \
   "$(grep -c '^ *checks.gui-starts-bare = (import ./lib.nix).guiStartsBare {$' "$standard_root/flake.nix")"
 echo "Test 111: a repo that opts into SecretSpec has its manifest loaded by the tool, every name it reads held to it, and its encrypted file left alone"

@@ -232,7 +232,7 @@ rec {
     }:
     let
       name = "gui-starts-bare-${app.name}";
-      shows = "bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString windowSeconds} ${toString seconds}";
+      shows = "bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${app}/share/applications ${toString windowSeconds} ${toString seconds}";
     in
     if absent == null then
       inBareSession {
