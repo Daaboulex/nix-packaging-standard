@@ -3124,6 +3124,9 @@ consumer detached "$pinned"
 sed -i 's/"ref":"release"/"ref":"v1.0.0"/' "$d/repos/detached/flake.lock"
 g detached commit -qam "follow a tag"
 on_github detached "$(g detached rev-parse HEAD)"
+printf '[]\n' >"$d/gh/repos/owner/steady/pulls?state=open&per_page=100"
+printf '[{"number":7,"title":"fix: a crash","user":{"login":"someone"}},{"number":9,"title":"ci: bump","user":{"login":"dependabot[bot]"}}]\n' \
+  >"$d/gh/repos/owner/trailing/pulls?state=open&per_page=100"
 audit() { (cd "$d" && PATH="$d/bin:$PATH" GH_DATA="$d/gh" GH_OWNER=owner PKG_REPOS_DIR="$d/repos" bash "$standard_root/scripts/fleet-audit.sh" "$@" >"$d/log" 2>&1); }
 audit --skip-nix steady trailing cluttered ahead unfetched unmerged detached
 check "a lock that follows a ref which is no branch is named as one no refresh moves" "1" \
@@ -3144,6 +3147,10 @@ check "a clone that lacks the commit GitHub's main is at is named behind, and no
   "$(grep -c "^FAIL  unfetched: GitHub's main points at a commit this clone has not fetched" "$d/log") $(grep -c '^FAIL  unfetched: local main' "$d/log")"
 check "a clone in step with GitHub on the current release is not named" "0" \
   "$(grep -cE '^FAIL  steady: (flake.lock|extra local|remote\(s\)|local |GitHub)' "$d/log")"
+check "an open pull request is named with its author, and fails nothing" "1 0" \
+  "$(grep -cxF 'info  trailing: open pull request(s): #7 by someone: fix: a crash; #9 by dependabot[bot]: ci: bump' "$d/log") $(grep -c '^FAIL  trailing: .*pull request' "$d/log")"
+check "a repo with none is said to have none" "1" "$(grep -c '^ok    steady: no open pull request$' "$d/log")"
+check "pull requests that cannot be read are a failure" "1" "$(grep -c '^FAIL  ahead: could not read its open pull requests' "$d/log")"
 audit --local --skip-nix ahead
 check "a --local run compares nothing with GitHub" "0" "$(grep -c 'holds 2 commit(s)' "$d/log")"
 

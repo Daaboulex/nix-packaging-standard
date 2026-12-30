@@ -854,6 +854,18 @@ if [ "$DO_REMOTE" -eq 1 ]; then
     [ -n "$unscoped" ] && info "$repo: open issue(s) whose title names no part: $unscoped"
   done
 
+  hdr "remote: open pull requests"
+  for repo in "${CONSUMERS[@]}"; do
+    has_remote "$repo" || continue
+    if ! pulls="$(gh_try api --paginate "repos/$(gh_slug "$repo")/pulls?state=open&per_page=100" --jq '.[] | "#\(.number) by \(.user.login): \(.title)"')"; then
+      red "$repo: could not read its open pull requests (gh error: $(gherr))"
+    elif [ -n "$pulls" ]; then
+      info "$repo: open pull request(s): ${pulls//$'\n'/; }"
+    else
+      ok "$repo: no open pull request"
+    fi
+  done
+
   never_started_for_billing() {
     local jobs job ann
     jobs="$(gh_try api "repos/$1/actions/runs/$2/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id')" || return 1
