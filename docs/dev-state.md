@@ -35,7 +35,7 @@ An editor, an assistant or a hook run by hand starts a tool without the shell's 
 | ruff | The `ruff.toml` the hooks pass sets `cache-dir = ".devshell/ruff"`. A repo with ruff settings of its own adds that line to them. Inside the shell `RUFF_CACHE_DIR` still wins. |
 | rumdl | None. The config the hook passes turns the cache off. |
 | prek | None possible: it has no setting for its home. A commit made outside the shell keeps prek's own state in the user's cache folder, `.cache/prek`. |
-| pytest, coverage | None shipped. A repo that configures them in its own `pyproject.toml` sets the pin there. coverage resolves `data_file` against the working directory, not the file. |
+| pytest, coverage, mypy | None shipped. A repo that configures them in a file of its own sets the pin there, and `std-tool-caches` refuses the file without it. coverage resolves `data_file` against the working directory, not the file. |
 
 What such a run leaves in a clone is named by `fleet-audit`.
 

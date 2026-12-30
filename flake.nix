@@ -829,6 +829,29 @@
                 touch "$out"
               '';
 
+          checks.std-tool-caches-fixtures =
+            let
+              on =
+                name: (baseOn (./tests/fixtures/tool-caches + "/${name}") [ system ]).${system}.std-tool-caches;
+            in
+            pkgs.runCommand "std-tool-caches-fixtures"
+              { planted = pkgs.testers.testBuildFailure (on "planted"); }
+              ''
+                test -e ${on "control"}
+                for named in \
+                  'pyproject.toml: [tool.ruff] does not set cache-dir' \
+                  'pyproject.toml: [tool.pytest.ini_options] does not set cache_dir' \
+                  'pyproject.toml: [tool.coverage.run] does not set data_file' \
+                  'router/pytest.ini: [pytest] does not set cache_dir'; do
+                  if ! grep -qF -- "$named" "$planted/testBuildFailure.log"; then
+                    echo "  FAIL std-tool-caches passes a tool whose cache lands in the clone, or refuses it without '$named':"
+                    cat "$planted/testBuildFailure.log"
+                    exit 1
+                  fi
+                done
+                touch "$out"
+              '';
+
           checks.std-docs-tables-current =
             let
               hooks = lib.filterAttrs (_: hook: hook.enable or false) (

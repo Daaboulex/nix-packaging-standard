@@ -37,6 +37,7 @@ The formatter and the dev shell exist on every system in `systems.nix`, whatever
 | `std-nixpkgs-overlap` | A line in `alsoInNixpkgs` for a package this repo does not have. It warns about a package nixpkgs also has under the same name when no line says what this repo adds. |
 | `std-module-options` | An option that stays unset, `null`, `false` or empty in every `nixosModuleCheck` and `homeModuleCheck`, so nothing evaluates what it does. |
 | `std-nix-blocks-parse` | A `nix` code block in a tracked Markdown file that parses neither as an expression nor as the body of an attribute set. |
+| `std-tool-caches` | A config file of ruff, pytest, coverage or mypy that does not place the tool's cache under `.devshell/`. |
 | `std-devstate` | A `.gitignore` that misses a baseline entry. |
 | `std-devshell-order` | A dev shell that runs the hook tool before `devStateHook`. |
 | `std-homestate` | A `home.file` in the home root. |

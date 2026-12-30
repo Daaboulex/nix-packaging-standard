@@ -334,6 +334,12 @@ in
                 touch "$out"
               '';
 
+          std-tool-caches = pkgs.runCommand "std-tool-caches" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            cd ${src}
+            python3 -I ${../scripts/check-tool-caches.py}
+            touch "$out"
+          '';
+
           std-meta-maintainers =
             let
               malformed = lib.concatLists (

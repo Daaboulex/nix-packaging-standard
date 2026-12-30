@@ -1,0 +1,11 @@
+[project]
+name = "pinned"
+
+[tool.ruff]
+cache-dir = ".devshell/ruff"
+
+[tool.pytest.ini_options]
+cache_dir = ".devshell/pytest"
+
+[tool.coverage.run]
+data_file = ".devshell/coverage"

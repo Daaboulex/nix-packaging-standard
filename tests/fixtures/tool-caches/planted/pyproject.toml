@@ -1,0 +1,11 @@
+[project]
+name = "unpinned"
+
+[tool.ruff.lint]
+select = ["E"]
+
+[tool.pytest.ini_options]
+cache_dir = ".pytest_cache"
+
+[tool.coverage.run]
+branch = true
