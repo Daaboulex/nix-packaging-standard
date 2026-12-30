@@ -62,17 +62,17 @@ class Ports:
         ]
         self.machine.succeed(" && ".join(steps))
         path = self.machine.wait_until_succeeds(
-            f"dirname $(grep -lx {serial} /sys/bus/usb/devices/*/serial)", timeout=60
+            f"dirname $(grep -lx {serial} /sys/bus/usb/devices/*/serial)"
         ).strip()
         hidraw = ""
         if hid:
             hidraw = self.machine.wait_until_succeeds(
-                f"basename $(ls -d {path}/*/*/hidraw/hidraw*)", timeout=60
+                f"basename $(ls -d {path}/*/*/hidraw/hidraw*)"
             ).strip()
-        self.machine.succeed(
-            f"udevadm wait --timeout=60 {path}" + (f" /dev/{hidraw}" if hid else "")
+        nodes = f"{path} /dev/{hidraw}" if hid else path
+        self.machine.wait_until_succeeds(
+            f"udevadm wait --timeout=30 {nodes} && udevadm settle --timeout=30"
         )
-        self.machine.succeed("udevadm settle")
         node = self.machine.succeed(
             f"udevadm info --query=property --property=DEVNAME --value {path}"
         ).strip()
@@ -84,7 +84,7 @@ class Ports:
             f"cd {device.gadget} && echo > UDC && rm configs/c.1/*.std"
             f" && rmdir configs/c.1 functions/* strings/0x409 && cd .. && rmdir {device.gadget}"
         )
-        self.machine.wait_until_fails(f"test -e {device.node}", timeout=60)
+        self.machine.wait_until_fails(f"test -e {device.node}")
 
     def opens(self, user: str, node: str) -> bool:
         """Whether that user can read and write the node."""
