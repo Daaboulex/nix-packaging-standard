@@ -2895,24 +2895,34 @@ GH_CALLS="$d/calls" GH_LABELS="$d/labels" PATH="$d/bin:$PATH" PKG_REPOS_DIR="$d/
 check "a repo that carries the issue forms and no update.json is held to the labels too" "1" "$?"
 check "and its drift is named as labels" "1" "$(grep -c 'DRIFT  forms \[labels\]' "$d/log")"
 
-echo "Test 40: fleet-roll's restore removes a file the sync wrote, also one the restored ignore list hides again"
+echo "Test 40: fleet-roll's restore removes a file the sync wrote, also one the restored ignore list hides again, and keeps what the clone held before"
 d="$WORK/t41"
-mkdir -p "$d/repo"
+mkdir -p "$d/repo/notes"
 git -C "$d/repo" init -q
-printf 'result\nAGENTS.md\n' >"$d/repo/.gitignore"
+printf 'result\nAGENTS.md\nnotes/\n' >"$d/repo/.gitignore"
 git -C "$d/repo" add .gitignore
 git -C "$d/repo" -c user.name=t -c user.email=t@t commit -qm base
-printf 'result\n' >"$d/repo/.gitignore"
-printf 'head\n' >"$d/repo/AGENTS.md"
-printf 'head\n' >"$d/repo/CONTRIBUTING.md"
+printf 'kept\n' >"$d/repo/notes/a.txt"
 (
-  eval "$(sed -n '/^restore() {$/,/^}$/p' "$HEADS/../scripts/fleet-roll.sh")"
+  eval "$(sed -n '/^begin_writing() {$/,/^}$/p; /^shown_untracked() {$/,/^}$/p; /^shown_and_written_by_the_roll() {$/,/^}$/p; /^restore() {$/,/^}$/p' "$HEADS/../scripts/fleet-roll.sh")"
+  export IN_FLIGHT="" HELD_BEFORE="$d/held"
+  begin_writing "$d/repo"
+  printf 'result\n' >"$d/repo/.gitignore"
+  printf 'head\n' >"$d/repo/AGENTS.md"
+  printf 'head\n' >"$d/repo/CONTRIBUTING.md"
+  (
+    export IN_FLIGHT=""
+    restore "$d/repo" 2>/dev/null
+    printf '%s %s\n' "$?" "$([ -e "$d/repo/CONTRIBUTING.md" ] && echo present || echo absent)" >"$d/unrecorded"
+  )
   restore "$d/repo"
 )
+check "restore refuses a clone the roll did not record before writing, and leaves it as it is" "1 present" "$(cat "$d/unrecorded")"
 check "the rule file the old ignore list hides is gone" "absent" "$([ -e "$d/repo/AGENTS.md" ] && echo present || echo absent)"
 check "the other written file is gone" "absent" "$([ -e "$d/repo/CONTRIBUTING.md" ] && echo present || echo absent)"
 check "the ignore list is the committed one again" "1" "$(grep -cxF 'AGENTS.md' "$d/repo/.gitignore")"
-check "and the repo is clean" "" "$(git -C "$d/repo" status --porcelain --ignored)"
+check "the file the clone held before the roll is kept, though the synced ignore list showed it" "kept" "$(cat "$d/repo/notes/a.txt" 2>/dev/null)"
+check "and the repo is clean" "" "$(git -C "$d/repo" status --porcelain)"
 
 echo "Test 41: the Track work section holds the words the owner fixed"
 track_words() {
@@ -6119,6 +6129,98 @@ check "a write permission for the whole workflow is seen in the jobs that build"
   "$(judged "$d/wide.yml" | head -n 1)"
 sed '0,/persist-credentials: false/{/persist-credentials: false/d}' "$standard_root/.github/workflows/package-ci.yml" >"$d/kept.yml"
 check "a checkout that keeps its token is named with its job" "kept.yml: no-tracked-ignored-files leaves its token on the disk" "$(judged "$d/kept.yml" | head -n 1)"
+
+echo "Test 117: a roll removes only what it wrote: a file a clone held stays when the release no longer ignores it, and an interrupt leaves a refused repo alone"
+d="$WORK/t117"
+mkdir -p "$d/std" "$d/tmp" "$d/bin" "$d/gitbin" "$d/programs/bin" "$d/fleet"
+(cd "$standard_root" && git ls-files -z | xargs -0 tar -cf -) | tar -xf - -C "$d/std"
+(cd "$d/std" && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m fixture &&
+  git init -q --bare "$d/released.git" && git remote add origin "$d/released.git" &&
+  git branch -q -f release main && git tag v0.0.2 main && git push -q origin main release v0.0.2) >"$d/setup.log" 2>&1
+printf '#!/bin/sh\n' >"$d/programs/bin/pre-commit"
+chmod +x "$d/programs/bin/pre-commit"
+programs=$(nix-store --add "$d/programs")
+printf 'repos: []\n' >"$d/config.yaml"
+cat >"$d/bin/nix" <<'SH'
+#!/usr/bin/env bash
+case "${1:-} ${2:-}" in
+"flake update")
+  printf '{"nodes":{"std":{"locked":{"rev":"%s"}}}}\n' "$STUB_RELEASE_SHA" >flake.lock
+  exit 0
+  ;;
+"develop --command")
+  ln -sfn "$STUB_CONFIG" .pre-commit-config.yaml
+  printf '#!/bin/sh\nexec %s/bin/pre-commit hook-impl --config=.pre-commit-config.yaml "$@"\n' "$STUB_PROGRAMS" >.git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  exit 0
+  ;;
+esac
+if [ "${1:-}" = eval ] && [ "${3:-}" = ".#checks" ]; then
+  echo "error: flake does not provide attribute 'checks'" >&2
+  exit 1
+fi
+exec "$STUB_REAL_NIX" "$@"
+SH
+cat >"$d/gitbin/git" <<'SH'
+#!/usr/bin/env bash
+if [ "$*" = "-C $STUB_REFUSED status --porcelain" ] && [ ! -e "$STUB_INTERRUPTED" ]; then
+  : >"$STUB_INTERRUPTED"
+  "$STUB_REAL_GIT" "$@"
+  rc=$?
+  roll=$PPID
+  while above=$(awk '/^PPid:/ { print $2 }' "/proc/$roll/status") && grep -qa 'fleet-roll\.sh' "/proc/$above/cmdline"; do roll=$above; done
+  kill -TERM "$roll"
+  exit "$rc"
+fi
+exec "$STUB_REAL_GIT" "$@"
+SH
+chmod +x "$d/bin/nix" "$d/gitbin/git"
+consumer_on_an_older_release() {
+  local r="$d/fleet/$1"
+  mkdir -p "$r/.github"
+  printf '{"package":"%s","upstream":{"type":"none"}}\n' "$1" >"$r/.github/update.json"
+  printf '{\n  inputs.std.url = "github:Daaboulex/nix-packaging-standard/release";\n  outputs = _: { };\n}\n' >"$r/flake.nix"
+  printf '{"nodes":{"std":{"locked":{"rev":"0000000000000000000000000000000000000000"}}}}\n' >"$r/flake.lock"
+  {
+    cat "$standard_root/.gitignore"
+    printf '.planning/\n'
+  } >"$r/.gitignore"
+  (cd "$r" && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@localhost commit -q -m base) >>"$d/setup.log" 2>&1
+}
+real_nix=$(command -v nix)
+real_git=$(command -v git)
+released=$(git -C "$d/std" rev-parse main)
+roll_the_fixture() {
+  (cd "$d" && PATH="$1$d/bin:$PATH" TMPDIR="$d/tmp" PKG_REPOS_DIR="$d/fleet" \
+    STUB_REAL_NIX="$real_nix" STUB_REAL_GIT="$real_git" STUB_PROGRAMS="$programs" STUB_CONFIG="$d/config.yaml" \
+    STUB_RELEASE_SHA="$released" STUB_REFUSED="$d/fleet/refused" STUB_INTERRUPTED="$d/interrupted" \
+    bash "$d/std/scripts/fleet-roll.sh" --skip-build "$2")
+}
+consumer_on_an_older_release holds
+mkdir -p "$d/fleet/holds/.planning"
+printf 'kept\n' >"$d/fleet/holds/.planning/notes.md"
+check "the fixture clone is clean while its own ignore list hides the held file" "" "$(git -C "$d/fleet/holds" status --porcelain)"
+roll_the_fixture "" holds >"$d/dry.out" 2>&1
+check "a dry run to a release that no longer ignores a held file fails that repo and names the file" "1 1" \
+  "$? $(grep -c '^FAIL  holds: .*\.planning/notes\.md' "$d/dry.out")"
+check "the held file is still there, with what it held" "kept" "$(cat "$d/fleet/holds/.planning/notes.md" 2>/dev/null)"
+check "the ignore list is the committed one again, so the clone is clean" "1 " \
+  "$(grep -cxF '.planning/' "$d/fleet/holds/.gitignore") $(git -C "$d/fleet/holds" status --porcelain)"
+check "and what the sync wrote is gone" "absent" "$([ -e "$d/fleet/holds/AGENTS.md" ] && echo present || echo absent)"
+
+consumer_on_an_older_release plain
+roll_the_fixture "" plain >"$d/plain.out" 2>&1
+check "a dry run of a clone that holds nothing else rolls and restores it" "0 1 " \
+  "$? $(grep -c '^  restored: clean$' "$d/plain.out") $(git -C "$d/fleet/plain" status --porcelain)"
+
+consumer_on_an_older_release refused
+printf 'local work\n' >"$d/fleet/refused/work.txt"
+printf '\n' >>"$d/fleet/refused/flake.nix"
+before=$(git -C "$d/fleet/refused" status --porcelain)
+roll_the_fixture "$d/gitbin:" refused >"$d/interrupt.out" 2>&1
+check "the roll was interrupted right after it read the refused clone's state" "present" "$([ -e "$d/interrupted" ] && echo present || echo absent)"
+check "an interrupted roll leaves the local work of a repo it refused as not clean" "local work" "$(cat "$d/fleet/refused/work.txt" 2>/dev/null)"
+check "and its changed file stays changed" "$before" "$(git -C "$d/fleet/refused" status --porcelain)"
 
 echo
 echo "------------------------------------------"

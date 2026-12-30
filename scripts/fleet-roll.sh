@@ -40,6 +40,10 @@ Exit: 0 = every targeted repo rolled or dry-ran clean; 1 = at least one repo
 failed; 2 = usage or environment error. Fails closed: a dirty repo, a repo out
 of sync with its remote, a missing release branch, or a failing build is a
 failure and is never rolled past.
+
+A roll removes only what it wrote: a failed, interrupted or dry run leaves
+every file a clone held before it. A clone holding a file the release no
+longer ignores is a failure too, since adopting the release would commit it.
 USAGE
 }
 
@@ -170,23 +174,44 @@ remote_holds_head() {
   [ -n "$remote" ] && [ "$remote" = "$head" ]
 }
 
+IN_FLIGHT=""
+HELD_BEFORE=""
+# why: the synced ignore list can stop hiding a held file and the committed one can hide a written one, so neither says whose a file is
+begin_writing() {
+  git -C "$1" ls-files -z --others | LC_ALL=C sort -z >"$HELD_BEFORE" || return 1
+  IN_FLIGHT="$1"
+}
+
+shown_untracked() {
+  git -C "$1" ls-files -z --others --exclude-standard | LC_ALL=C sort -z
+}
+shown_and_held_before() {
+  shown_untracked "$1" | LC_ALL=C comm -z -12 - "$HELD_BEFORE"
+}
+shown_and_written_by_the_roll() {
+  shown_untracked "$1" | LC_ALL=C comm -z -23 - "$HELD_BEFORE"
+}
+
 restore() {
   local dir="$1" f
   local -a written=()
-  mapfile -t written < <(git -C "$dir" ls-files --others --exclude-standard)
+  if [ -z "$IN_FLIGHT" ] || [ "$dir" != "$IN_FLIGHT" ] || [ ! -f "$HELD_BEFORE" ]; then
+    echo "fleet-roll: $dir is not the clone this roll recorded before writing to it, so it is left as it is" >&2
+    return 1
+  fi
+  mapfile -d '' -t written < <(shown_and_written_by_the_roll "$dir")
   git -C "$dir" reset --quiet --hard HEAD || echo "fleet-roll: could not reset $dir to HEAD; it is left dirty" >&2
   for f in "${written[@]}"; do
     [ -n "$f" ] && rm -f "$dir/$f"
   done
-  while IFS= read -r f; do
+  while IFS= read -r -d '' f; do
     [ -n "$f" ] && rm -f "$dir/$f"
-  done < <(git -C "$dir" ls-files --others --exclude-standard)
+  done < <(shown_and_written_by_the_roll "$dir")
 }
 
 # An interrupted roll (Ctrl-C, SIGTERM, usage limit, crash) otherwise leaves the
 # repo it was mid-edit dirty, and the NEXT roll refuses that repo with "working
 # tree is not clean". That stranding has cost two runs, so it is trapped here.
-IN_FLIGHT=""
 LOGDIR=""
 # shellcheck disable=SC2329,SC2317
 on_abort() {
@@ -208,6 +233,7 @@ on_abort() {
 }
 trap on_abort EXIT INT TERM HUP
 LOGDIR=$(mktemp -d -t fleet-roll-XXXXXX)
+HELD_BEFORE="$LOGDIR/held-before"
 RELEASE_TREE="$LOGDIR/std"
 mkdir -p "$RELEASE_TREE"
 git -C "$STD" archive "$RELEASE_SHA" | tar -x -C "$RELEASE_TREE" || {
@@ -301,7 +327,7 @@ for repo in "${TARGETS[@]}"; do
     dormant=$((dormant + 1))
     continue
   fi
-  IN_FLIGHT="$dir"
+  IN_FLIGHT=""
 
   if [ -n "$(git -C "$dir" status --porcelain)" ]; then
     fail_repo "$repo" "working tree is not clean; refusing to roll over local work"
@@ -361,6 +387,10 @@ for repo in "${TARGETS[@]}"; do
 
   printf '\n-- %s: %s at %s -> %s\n' "$repo" "$current" "${locked:-(not locked)}" "$TAG"
 
+  if ! begin_writing "$dir"; then
+    fail_repo "$repo" "could not record what the clone holds, so nothing was written to it"
+    continue
+  fi
   if ! sed -i -E "s#\"github:Daaboulex/nix-packaging-standard[^\"]*\"#\"${RELEASE_URL}\"#" "$dir/flake.nix"; then
     fail_repo "$repo" "could not rewrite the pin in flake.nix"
     restore "$dir"
@@ -398,6 +428,13 @@ for repo in "${TARGETS[@]}"; do
 
   if ! refresh_hook "$dir"; then
     fail_repo "$repo" "the hook set of $TAG could not be installed, so the commit would run the old tag's gate or none"
+    restore "$dir"
+    continue
+  fi
+
+  exposed=$(shown_and_held_before "$dir" | tr '\0' ' ')
+  if [ -n "$exposed" ]; then
+    fail_repo "$repo" "$TAG no longer ignores files this clone holds, and adopting it would commit them: ${exposed% }; move them under .devshell/ or delete them, then roll again"
     restore "$dir"
     continue
   fi

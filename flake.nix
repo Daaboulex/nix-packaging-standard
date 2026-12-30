@@ -1402,8 +1402,13 @@
                   exit 1
                 fi
 
-                if ! grep -q '^  IN_FLIGHT="\$dir"' "$roll"; then
+                if ! grep -q '^  if ! begin_writing "\$dir"; then' "$roll" || ! grep -q '^  IN_FLIGHT="\$1"$' "$roll"; then
                   echo "no repo is ever marked in-flight, so the abort trap has nothing to restore and silently does nothing"
+                  exit 1
+                fi
+
+                if grep -q '^  IN_FLIGHT="\$dir"' "$roll"; then
+                  echo "a repo is marked in-flight before the roll recorded what it holds, so an interrupt resets a clone the roll refused and deletes its local work"
                   exit 1
                 fi
 
