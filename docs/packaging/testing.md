@@ -13,6 +13,7 @@ Building proves that a program builds. Take the smallest test below that can fai
 | A program does its work in a session | [`inBareSession`](../lib.md#a-gui-in-a-bare-session) | The Nix sandbox |
 | A service, a kernel module, a boot | `std.vm.<name>` | A virtual machine |
 | A program on a real desktop | `std.vm.<name>` with `desktops` | One virtual machine for each |
+| A device rule opens the device to the user | `std.vm.<name>` with `usb` | A virtual machine |
 | A package on another distribution | [nix-vm-test](#a-package-on-another-distribution) | One virtual machine for each |
 
 ## A program that starts
@@ -55,6 +56,7 @@ perSystem.std.vm.daemon = {
 |---|---|
 | `nodes`, `testScript` | As in any NixOS test. |
 | `desktops` | The desktops to run it on, see [below](#a-test-on-real-desktops). |
+| `usb` | On: `machine` has virtual USB ports, see [below](#a-test-with-a-usb-device). |
 | `emulate` | On: CI also runs it where it has no KVM. For a test that boots one machine and looks at a service. |
 | `check` | Off: no check is made, and a person runs it by name. For a test that needs the network, a device or hours. |
 | `test` | Every other option of a NixOS test, such as `enableOCR`. |
@@ -107,6 +109,39 @@ perSystem.std.vm.window = {
 COSMIC tells other programs which windows are open and nothing more. There `active` is never true, `frame` is all zero, and asking for the focus or closing a window ends the test with that reason.
 
 A desktop is added in `flake-modules/vm.nix` and `vm/std_desktop.py`: the name of nixpkgs' test of it, the tool that lists its windows, and the standard's own test on it.
+
+## A test with a USB device
+
+With `usb` on, the kernel's own `dummy_hcd` gives `machine` eight USB ports, and `usb` in the script plugs in a device of any vendor and product.
+It proves the udev rules of a package or a module without the device.
+
+```nix
+perSystem.std.vm.device = {
+  usb = true;
+  emulate = true;
+  nodes.machine = {
+    imports = [ self.nixosModules.default ];
+    programs.foo.enable = true;
+    services.getty.autologinUser = "alice";
+    users.users.alice.isNormalUser = true;
+  };
+  testScript = ''
+    machine.wait_until_succeeds("loginctl list-sessions | grep alice")
+    device = usb.plug("0fd9", "0063", "Stream Deck Mini")
+    assert usb.opens("alice", device.hidraw), device
+    assert not usb.opens("alice", usb.plug("0fd9", "ffff").hidraw)
+  '';
+};
+```
+
+| In the script | Does |
+|---|---|
+| `usb.plug(vendor, product, name, hid)` | Plugs a device in, waits until udev is done with it, and returns it: `node` is its USB node and `hidraw` its raw HID node. `hid=False` is a device that speaks no HID. |
+| `usb.opens(user, node)` | Whether that user can read and write the node. |
+| `usb.unplug(device)` | Takes it out, and waits until its node is gone. |
+
+- `TAG+="uaccess"` opens a device to the user who sits at the machine, so the test logs one in. It works only in a file that sorts before `73-seat-late.rules`. `services.udev.extraRules` writes `99-local.rules`, which is too late: ship the rules as a file of the package, or of `services.udev.packages`.
+- The device answers nothing. What the program makes of the real one's answers is not proven.
 
 ## A package on another distribution
 

@@ -72,16 +72,36 @@ let
   # why: of GitHub's hosted runners only the x86_64 ones have /dev/kvm
   kvmInCi = [ "x86_64-linux" ];
 
-  desktopHelper =
-    python:
+  scriptHelper =
+    file: python:
     python.buildPythonPackage {
-      name = "std-desktop";
+      name = lib.removeSuffix ".py" (baseNameOf file);
       pyproject = false;
       dontUnpack = true;
       installPhase = ''
-        install -Dm444 ${../vm/std_desktop.py} "$out/${python.python.sitePackages}/std_desktop.py"
+        install -Dm444 ${file} "$out/${python.python.sitePackages}/${baseNameOf file}"
       '';
     };
+
+  usbPorts = cfg: {
+    defaults.boot = lib.mkIf cfg.usb {
+      kernelModules = [
+        "dummy_hcd"
+        "libcomposite"
+      ];
+      extraModprobeConfig = "options dummy_hcd num=8";
+    };
+    extraPythonPackages = python: lib.optional cfg.usb (scriptHelper ../vm/std_usb.py python);
+    testScript = lib.mkIf cfg.usb (
+      lib.mkForce (
+        lib.mkOrder 600 ''
+          import std_usb
+
+          usb = std_usb.Ports(machine)
+        ''
+      )
+    );
+  };
 
   runBy = host: emulated: {
     hostPkgs = lib.mkForce inputs.nixpkgs.legacyPackages.${host};
@@ -94,9 +114,11 @@ let
       imports = [
         by
         cfg.test
+        (usbPorts cfg)
       ];
       inherit name;
-      inherit (cfg) nodes testScript;
+      inherit (cfg) nodes;
+      testScript = lib.mkForce cfg.testScript;
       node.pkgs = cfg.pkgs;
     };
 
@@ -110,6 +132,7 @@ let
       modules = [
         by
         cfg.test
+        (usbPorts cfg)
         {
           inherit (cfg) nodes;
           node.pkgs = lib.mkForce cfg.pkgs;
@@ -122,7 +145,7 @@ let
             # why: the 1 GB a NixOS test machine has by default is all that Plasma alone takes, and a full one ends the test in a kernel panic
             virtualisation.memorySize = lib.mkDefault 2048;
           };
-          extraPythonPackages = python: [ (desktopHelper python) ];
+          extraPythonPackages = python: [ (scriptHelper ../vm/std_desktop.py python) ];
           skipTypeCheck = lib.mkOverride 90 false;
           testScript = lib.mkMerge [
             (lib.mkForce (
@@ -196,6 +219,14 @@ in
                 description = ''
                   The desktops to run the test on: one test for each, with the desktop's name at the end of its own.
                   Each is nixpkgs' own test of that desktop with the user it logs in, and `desktop` in the script is that user's session.
+                '';
+              };
+              usb = mkOption {
+                type = types.bool;
+                default = false;
+                description = ''
+                  Whether `machine` has virtual USB ports, and `usb` in the script plugs a device of any vendor and product into one.
+                  It proves the device rules of a package without the device.
                 '';
               };
               emulate = mkOption {

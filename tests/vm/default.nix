@@ -126,6 +126,46 @@ in
     '';
   };
 
+  usb = {
+    emulate = true;
+    usb = true;
+    nodes.machine = {
+      services.udev.packages = [
+        (pkgs.writeTextDir "lib/udev/rules.d/70-std.rules" ''
+          SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="0063", TAG+="uaccess"
+          SUBSYSTEM=="usb", ATTR{idVendor}=="0fd9", ATTR{idProduct}=="0063", TAG+="uaccess"
+          SUBSYSTEM=="usb", ATTR{idVendor}=="16d0", ATTR{idProduct}=="0bd7", TAG+="uaccess"
+        '')
+      ];
+      services.getty.autologinUser = "alice";
+      users.users.alice.isNormalUser = true;
+      users.users.bob.isNormalUser = true;
+    };
+    testScript = ''
+      machine.wait_until_succeeds("loginctl list-sessions | grep alice")
+
+      with subtest("the user at the machine opens a device a rule names, and nobody else does"):
+          named = usb.plug("0fd9", "0063", "A deck")
+          assert usb.opens("alice", named.hidraw), named
+          assert usb.opens("alice", named.node), named
+          assert not usb.opens("bob", named.hidraw), named
+          assert "A deck" in machine.succeed(f"cat {named.path}/product")
+
+      with subtest("a device no rule names stays closed, plugged in beside the first"):
+          other = usb.plug("0fd9", "ffff")
+          assert not usb.opens("alice", other.hidraw), other
+          assert usb.opens("alice", named.hidraw), named
+
+      with subtest("so does one that speaks no HID, and it opens by its rule"):
+          assert usb.opens("alice", usb.plug("16d0", "0bd7", hid=False).node)
+          assert not usb.opens("alice", usb.plug("16d0", "ffff", hid=False).node)
+
+      with subtest("a device can be taken out"):
+          usb.unplug(named)
+          machine.fail(f"test -e {named.hidraw}")
+    '';
+  };
+
   sandboxed-window = {
     desktops = [ "sway" ];
     nodes.machine.nix.enable = true;
