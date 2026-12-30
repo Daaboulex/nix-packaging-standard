@@ -75,7 +75,7 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 | A compositor | Headless Weston with its software renderer. `XDG_SESSION_TYPE` says `wayland`, as after a login. |
 | An X server | Xwayland, as on any Wayland desktop, for a program that only speaks X11. |
 | A session bus | With no services, so no portal and no settings daemon answers. |
-| A home | Empty. No config and no desktop data on any search path. |
+| A home | Empty. No config and no desktop data on any search path. `HOME` names it and `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` are unset, as on a fresh machine. Java ignores `HOME`, so a test of a Java program sets the three itself. |
 | A GPU | None. OpenGL and Vulkan draw in software, through nixpkgs' Mesa. |
 
 | Outcome | Verdict |
