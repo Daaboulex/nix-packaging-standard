@@ -103,6 +103,15 @@ let
     );
   };
 
+  exactDurations.testScript = lib.mkForce (
+    lib.mkOrder 100 ''
+      import warnings
+
+      # why: nixpkgs' test driver calls a bare number of seconds deprecated, and once it refuses one every test that has it fails at the same update
+      warnings.filterwarnings("error", message=".*(a bare int/float as a duration|The 'secs' argument) is deprecated")
+    ''
+  );
+
   runBy = host: emulated: {
     hostPkgs = lib.mkForce inputs.nixpkgs.legacyPackages.${host};
     requiredFeatures = lib.mkIf emulated { kvm = lib.mkForce false; };
@@ -115,6 +124,7 @@ let
         by
         cfg.test
         (usbPorts cfg)
+        exactDurations
       ];
       inherit name;
       inherit (cfg) nodes;
@@ -133,6 +143,7 @@ let
         by
         cfg.test
         (usbPorts cfg)
+        exactDurations
         {
           inherit (cfg) nodes;
           node.pkgs = lib.mkForce cfg.pkgs;

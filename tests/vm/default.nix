@@ -186,6 +186,10 @@ in
       })
     ];
     testScript = ''
+      from datetime import timedelta
+
+      minute = timedelta(minutes=1)
+
       with subtest("a sandboxed program shows its window"):
           desktop.start("std-probe")
           window = desktop.wait_for_window("std probe")
@@ -194,8 +198,8 @@ in
       with subtest("closing it ends the sandbox and leaves nothing behind"):
           desktop.close("std probe")
           desktop.wait_until_closed("std probe")
-          machine.wait_until_fails("pgrep -u alice bwrap", timeout=60)
-          machine.wait_until_fails("ls -d /tmp/tmp.*/socket", timeout=60)
+          machine.wait_until_fails("pgrep -u alice bwrap", timeout=minute)
+          machine.wait_until_fails("ls -d /tmp/tmp.*/socket", timeout=minute)
     '';
   };
 
@@ -211,6 +215,15 @@ in
       machine.wait_for_file("/run/probe")
       said = machine.succeed("cat /run/probe").strip()
       assert said == "${pkgs.stdenv.hostPlatform.uname.processor}", f"the guest says it is {said}"
+
+      for name, waits in (("timeout", lambda: machine.succeed("true", timeout=9)), ("sleep", lambda: machine.sleep(1))):
+          with subtest(f"a bare number as the {name} fails the test"):
+              try:
+                  waits()
+              except UserWarning as refused:
+                  assert "deprecated" in str(refused), refused
+              else:
+                  raise AssertionError("nixpkgs' test driver only warned")
     '';
   };
 
@@ -227,6 +240,7 @@ in
     test.extraPythonPackages = python: [ python.pillow ];
     testScript = ''
       import time
+      from datetime import timedelta
 
       from PIL import Image, ImageChops
 
@@ -242,7 +256,7 @@ in
           limit = time.monotonic() + 60
           while not (box := drawn()):
               assert time.monotonic() < limit, f"no screenshot shows the open window {window}"
-              machine.sleep(1)
+              machine.sleep(timedelta(seconds=1))
           return box
 
 
@@ -270,7 +284,7 @@ in
           assert window.title == "Std probe", window
 
       with subtest("a screenshot shows it where its frame says"):
-          machine.sleep(3)
+          machine.sleep(timedelta(seconds=3))
           left, top, right, bottom = drawn_in(window)
           if not isinstance(desktop, std_desktop.Cosmic):
               frame = desktop.wait_for_window("std probe").frame
@@ -306,7 +320,7 @@ in
           desktop.start("sh -c 'setsid std-probe & sleep 2'")
           desktop.wait_for_window("std probe")
           machine.wait_until_fails("pgrep -f '^sh -c setsid'")
-          machine.sleep(3)
+          machine.sleep(timedelta(seconds=3))
           desktop.wait_for_window("std probe", timeout=1)
     '';
   };

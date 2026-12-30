@@ -62,6 +62,8 @@ perSystem.std.vm.daemon = {
 | `test` | Every other option of a NixOS test, such as `enableOCR`. |
 | `pkgs` | The package set of the machines. The default is the flake's own. |
 
+A duration in the script is a `timedelta`: `machine.sleep(timedelta(seconds=3))`, after `from datetime import timedelta`. nixpkgs' test driver calls a bare number deprecated, and a test here fails on it, so that no test breaks on the day nixpkgs refuses it. The `desktop` helpers take plain seconds.
+
 A value from Nix goes into the script as JSON, `json.loads(${builtins.toJSON (builtins.toJSON value)})`: the driver checks the script as Python, and Nix's `true` is none.
 
 ### Where it runs
