@@ -7,6 +7,7 @@ Each rule names what enforces it; a rule with no check is read by a person.
 
 | Matter | Rule | Enforced by |
 |---|---|---|
+| Name | A repo that brings someone else's program to Nix is named after the program and ends in `-nix`. Your own software, or a collection of your own, carries its own name without the ending. | A person |
 | Branches | `main`, and no other. `testing` is allowed while a release is out and the next one is in work; CI runs on it as on `main`. | `fleet-audit` |
 | Update branches | An `update/*` branch whose head is older than 30 days is deleted. | Maintenance |
 | Lock without a remote | A clone with no remote gets no Maintenance run, so its lock is refreshed by hand: its nixpkgs is no older than 30 days. | `fleet-audit` |
