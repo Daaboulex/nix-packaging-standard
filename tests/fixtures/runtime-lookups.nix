@@ -50,6 +50,13 @@ in
   staleLibrary = lookups "LD_LIBRARY_PATH=${pkgs.coreutils}/bin:${pkgs.zlib}/lib traced ${loads}" {
     "libz.so.1" = "not here";
   };
+  python = lookups ''
+    for place in one two; do
+      mkdir -p "$place/bin"
+      ln -s ${pkgs.python3}/bin/python3 "$place/bin/python3"
+      traced "$PWD/$place/bin/python3" -c pass
+    done
+  '' { };
   nothing = lookups "true" { };
   broken = lookups "traced ${pkgs.coreutils}/bin/false" { };
 }

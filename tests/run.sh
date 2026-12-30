@@ -6288,6 +6288,8 @@ check "so does one that shrugs off a missing library, and nothing else it probed
   "$? $(grep -c '^lookups.*FAIL: ' "$d/opens.log") $(grep -c '^lookups.*FAIL: the program asked for the library libabsent.so.7 and' "$d/opens.log")"
 looked_up probes
 check "a program that tries a library by version until one answers passes" "0" "$?"
+looked_up python
+check "a Python in two folders, which looks for its own files beside itself, passes" "0" "$?"
 looked_up has
 check "a program that was given the command passes" "0" "$?"
 looked_up declared

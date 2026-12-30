@@ -36,8 +36,8 @@ traces=("$RUNTIME_LOOKUPS_TRACE"/process.*)
   exit 1
 }
 
-# why: libepoxy, in every GTK program, asks for libGLX.so.1 before libGL.so.1, and no Linux has a library of that name
-awk -v on_no_system=libGLX.so.1 '
+# why: libepoxy, in every GTK program, asks for libGLX.so.1 before libGL.so.1, and no Linux has a library of that name; every Python looks beside itself for pyvenv.cfg and a ._pth file, which are no commands
+awk -v on_no_system=libGLX.so.1 -v beside_python='^(pyvenv[.]cfg|python[0-9.]*[.]_pth)$' '
   function of_any_version(library) {
     sub(/\.so.*/, "", library)
     return library
@@ -51,7 +51,7 @@ awk -v on_no_system=libGLX.so.1 '
     gone = $0 ~ /= -1 (ENOENT|ENOTDIR)/
     found = !gone && $0 !~ /= -1 /
     if (name ~ /^lib.*\.so(\.[0-9]+)*$/ && name !~ /\.(abi3|cpython-[^.]*)\.so$/) kind = "library"
-    else if (folder ~ /\/s?bin$/) kind = "command"
+    else if (folder ~ /\/s?bin$/ && name !~ beside_python) kind = "command"
     else next
     if (name == on_no_system) next
     if (kind == "library" && found) loaded[FILENAME, of_any_version(name)] = 1
