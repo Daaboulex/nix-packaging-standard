@@ -26,7 +26,7 @@ packages.default = inputs.std.lib.sandboxed {
 ```
 
 The result is the package with its command wrapped and its icons and menu entries kept. `passthru.unconfined` is the program without the sandbox.
-The build fails when a menu entry or a bus service would start a program of the package outside.
+The build fails when the package has no such program, and when a menu entry or a bus service would start one of its programs outside.
 
 | Without a permission the program has | |
 |---|---|

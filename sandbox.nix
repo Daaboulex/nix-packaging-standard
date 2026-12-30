@@ -99,6 +99,10 @@ in
         };
       }
       ''
+        if [ ! -x ${outside} ]; then
+          echo "::error::${package.name} has no program bin/${program} to confine; name it with meta.mainProgram or program"
+          exit 1
+        fi
         mkdir -p "$out/bin"
         ln -s ${pkgs.lib.getExe (jail { inherit pkgs; } program outside permissions)} "$out/bin/${program}"
         if [ -d ${package}/share ]; then

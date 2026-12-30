@@ -1373,10 +1373,18 @@
                 };
               kept = withMenuEntryFor "confined";
               refused = pkgs.testers.testBuildFailure (withMenuEntryFor "other");
+              programless = pkgs.testers.testBuildFailure (
+                inputs.self.lib.sandboxed {
+                  inherit pkgs;
+                  permissions = _: [ ];
+                  package = pkgs.runCommand "programless" { } ''mkdir -p "$out/bin"'';
+                }
+              );
             in
             pkgs.runCommand "sandboxed-starts-nothing-outside" { } ''
               grep -xF "Exec=${kept}/bin/confined %U" ${kept}/share/applications/entry.desktop
               grep -F "starts a program of two-programs outside the sandbox" ${refused}/testBuildFailure.log
+              grep -F "programless has no program bin/programless to confine" ${programless}/testBuildFailure.log
               touch "$out"
             '';
 
