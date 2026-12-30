@@ -141,6 +141,7 @@ perSystem.std.vm.device = {
 | `usb.unplug(device)` | Takes it out, and waits until its node is gone. |
 
 - `TAG+="uaccess"` opens a device to the user who sits at the machine, so the test logs one in. It works only in a file that sorts before `73-seat-late.rules`. `services.udev.extraRules` writes `99-local.rules`, which is too late: ship the rules as a file of the package, or of `services.udev.packages`.
+- The kernel takes four HID devices at a time: unplug one before the fifth.
 - The device answers nothing. What the program makes of the real one's answers is not proven.
 
 ## A package on another distribution

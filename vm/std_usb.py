@@ -80,7 +80,10 @@ class Ports:
 
     def unplug(self, device: Device) -> None:
         """Take the device out, and wait until its node is gone."""
-        self.machine.succeed(f"echo > {device.gadget}/UDC")
+        self.machine.succeed(
+            f"cd {device.gadget} && echo > UDC && rm configs/c.1/*.std"
+            f" && rmdir configs/c.1 functions/* strings/0x409 && cd .. && rmdir {device.gadget}"
+        )
         self.machine.wait_until_fails(f"test -e {device.node}", timeout=60)
 
     def opens(self, user: str, node: str) -> bool:

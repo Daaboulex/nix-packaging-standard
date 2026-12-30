@@ -163,6 +163,10 @@ in
       with subtest("a device can be taken out"):
           usb.unplug(named)
           machine.fail(f"test -e {named.hidraw}")
+
+      with subtest("and more of them one after the other than the kernel takes at a time"):
+          for _ in range(5):
+              usb.unplug(usb.plug("0fd9", "0063"))
     '';
   };
 
