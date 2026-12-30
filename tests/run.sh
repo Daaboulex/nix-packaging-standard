@@ -6222,6 +6222,34 @@ check "the roll was interrupted right after it read the refused clone's state" "
 check "an interrupted roll leaves the local work of a repo it refused as not clean" "local work" "$(cat "$d/fleet/refused/work.txt" 2>/dev/null)"
 check "and its changed file stays changed" "$before" "$(git -C "$d/fleet/refused" status --porcelain)"
 
+echo "Test 118: fleet-audit names a clone with no remote whose nixpkgs is older than 30 days, since no scheduled refresh reaches it"
+d="$WORK/t118"
+mkdir -p "$d/repos"
+locked_days_ago() {
+  local r="$d/repos/$1"
+  mkdir -p "$r/.github"
+  printf '{"package":"%s","upstream":{"type":"none"}}\n' "$1" >"$r/.github/update.json"
+  jq -n --argjson at "$(($(date +%s) - $2 * 86400))" \
+    '{nodes: {root: {inputs: {nixpkgs: "nixpkgs_2"}}, nixpkgs: {locked: {lastModified: 0}}, nixpkgs_2: {locked: {lastModified: $at}}}, root: "root"}' >"$r/flake.lock"
+  git init -q -b main "$r"
+  [ -z "${3:-}" ] || git -C "$r" remote add origin "$3"
+}
+locked_days_ago stale 31
+locked_days_ago fresh 29
+locked_days_ago refreshed 90 https://github.com/o/refreshed.git
+locked_days_ago unlocked 1
+printf '{\n' >"$d/repos/unlocked/flake.lock"
+locked_days_ago own 1
+printf '{"nodes":{"root":{"inputs":{"std":"std"}}},"root":"root"}\n' >"$d/repos/own/flake.lock"
+(cd "$d" && PKG_REPOS_DIR="$d/repos" bash "$standard_root/scripts/fleet-audit.sh" --local --skip-nix >"$d/audit" 2>&1)
+sed -n '/^== local clones with no remote hold a nixpkgs/,/^== local clones keep/p' "$d/audit" >"$d/section"
+check "a clone with no remote and a nixpkgs of 31 days is named with the way out" "1" \
+  "$(grep -cxF 'FAIL  stale: it has no remote, so no Maintenance run refreshes its lock, and its nixpkgs is 31 days old; run nix flake update and the check there' "$d/section")"
+check "one of 29 days passes" "1" "$(grep -c '^ok    fresh: ' "$d/section")"
+check "a clone with a remote is left to its Maintenance run" "0" "$(grep -c 'refreshed' "$d/section")"
+check "a lock that cannot be read is said, and does not pass" "1 0" "$(grep -c '^FAIL  unlocked: could not read ' "$d/section") $(grep -c '^ok    unlocked' "$d/section")"
+check "a flake with no nixpkgs input of its own passes" "1" "$(grep -c '^ok    own: ' "$d/section")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

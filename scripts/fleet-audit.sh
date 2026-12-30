@@ -184,6 +184,22 @@ if [ "$DO_LOCAL" -eq 1 ]; then
     [ -n "$extra$others" ] || ok "$repo: no extra local branch or remote"
   done
 
+  hdr "local clones with no remote hold a nixpkgs no older than 30 days"
+  now=$(date +%s)
+  for repo in "${CONSUMERS[@]}"; do
+    has_remote "$repo" && continue
+    if ! locked_at="$(jq -r '.nodes[.root].inputs.nixpkgs as $input | if ($input | type) == "string" then .nodes[$input].locked.lastModified else "none" end | tostring' "$REPOS_DIR/$repo/flake.lock" 2>/dev/null)" ||
+      ! [[ "$locked_at" =~ ^([0-9]+|none)$ ]]; then
+      red "$repo: could not read the age of its nixpkgs from flake.lock"
+    elif [ "$locked_at" = none ]; then
+      ok "$repo: its flake locks no nixpkgs of its own"
+    elif [ "$(((now - locked_at) / 86400))" -gt 30 ]; then
+      red "$repo: it has no remote, so no Maintenance run refreshes its lock, and its nixpkgs is $(((now - locked_at) / 86400)) days old; run nix flake update and the check there"
+    else
+      ok "$repo: its nixpkgs is $(((now - locked_at) / 86400)) days old"
+    fi
+  done
+
   hdr "local clones keep what their tools make under .devshell/"
   enforced="$scratch/enforced"
   if ! git init -q "$enforced" || ! sed '/^# advisory/q' "$STD/.gitignore" >"$scratch/enforced-names"; then

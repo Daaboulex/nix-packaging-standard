@@ -9,6 +9,7 @@ Each rule names what enforces it; a rule with no check is read by a person.
 |---|---|---|
 | Branches | `main`, and no other. `testing` is allowed while a release is out and the next one is in work; CI runs on it as on `main`. | `fleet-audit` |
 | Update branches | An `update/*` branch whose head is older than 30 days is deleted. | Maintenance |
+| Lock without a remote | A clone with no remote gets no Maintenance run, so its lock is refreshed by hand: its nixpkgs is no older than 30 days. | `fleet-audit` |
 | Outside pull requests | An accepted one lands so that GitHub shows it as merged, with the contributor as author. | A person |
 | Dependabot | A consumer carries no `.github/dependabot.yml`: its callers pin no action, and the actions the standard's workflows pin are bumped here. | `fleet-audit` |
 | Issues | GitHub Issues stay enabled, because Update and Maintenance report a failure by filing one. | `fleet-audit` |
