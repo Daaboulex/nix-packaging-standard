@@ -4,6 +4,22 @@
 The Update workflow runs it from the standard a repo's `flake.lock` pins: it writes files the pinned `lib` reads, so the two are one version.
 A `custom` repo's own `scripts/update.sh` holds to the same contract.
 
+## A second source
+
+The updater follows the one upstream `update.json` names. A theme, a data set or a helper program fetched beside it stays at its commit for good, and nothing says so.
+Make it a flake input, and the weekly lock refresh moves it and runs the checks on what it brings:
+
+```nix
+inputs.foo-theme = {
+  url = "github:foo/foo-theme";
+  flake = false;
+};
+```
+
+- Its version is the day of its commit, from `inputs.foo-theme.lastModifiedDate`.
+- A source that is followed by its releases, or is too large to fetch at every evaluation, keeps its pin in a JSON file. The flake's [`after-lock-update`](ci.md) app points that file at the newest release, in the same weekly run.
+- Keep a fixed commit only for a file that must not change, and say why in the repo's docs.
+
 ## Exit codes
 
 | Code | Means | The workflow |
