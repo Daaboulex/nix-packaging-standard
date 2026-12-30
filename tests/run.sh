@@ -701,6 +701,20 @@ run_classify "$d" "$d/build.log"
 check "an HTTP 404 is not transient, it is a source that is gone" "source-not-found" "$(get "$d" class)"
 check "and its evidence names the URL" "error: unable to download 'https://example.org/x.tar.gz': HTTP error 404" "$(get "$d" evidence)"
 
+: >"$d/out.env"
+cat >"$d/build.log" <<'LOG'
+error: Cannot build '/nix/store/44z1hqwrxds1n97lzigxprdpcs6sxcda-source.drv'.
+       Last 17 log lines:
+       > trying https://gitlab.example.org/api/v4/projects/a%2Fb/repository/archive.tar.gz?sha=2f8478c
+       > 100 60.52M   0 60.52M   0      0 18.03M      0           00:03         17.08M
+       > unpacking source archive /build/archive.tar.gz?sha=2f8478c
+       > tar: This does not look like a tar archive
+       > do not know how to unpack source archive /build/archive.tar.gz?sha=2f8478c
+LOG
+run_classify "$d" "$d/build.log"
+check "a download that arrived broken is transient" "transient-infra" "$(get "$d" class)"
+check "and its evidence is what tar said of it" "> tar: This does not look like a tar archive" "$(get "$d" evidence)"
+
 echo "Test 11e: an evaluation that needed a derivation built is import-from-derivation, not a transient store race"
 d="$WORK/t11e"
 mkdir -p "$d"

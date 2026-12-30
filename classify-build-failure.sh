@@ -83,6 +83,7 @@ if line=$(grep -A3 -E "trying https://([a-z0-9-]+\.)*crates\.io/" -- "$NET" | gr
   class=transient-infra
   evidence=$(printf '%s' "$line" | sed 's/^[[:space:]]*//' | cut -c1-300)
 fi
+match transient-infra -E "> tar: This does not look like a tar archive"
 match transient-infra -E "path '[^']+' is not valid|does not exist in the Nix store|no such path in the store"
 nix_trace_frame=$'\xe2\x80\xa6 while '
 if at=$(grep -n -m1 -E "nix_fast_build:EVAL: [0-9]+ successes, [1-9]|error: Failed assertions|while evaluating (the attribute|the option|derivation)|$nix_trace_frame" -- "$NET"); then
