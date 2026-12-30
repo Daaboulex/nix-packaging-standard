@@ -66,7 +66,12 @@ if [ "$shown" = Wayland ] && [ "${#entries[@]}" -gt 0 ]; then
     sed -n 's/^StartupWMClass=//p' "${entries[@]}"
   ); then
     grep xdg_toplevel scene.log
-    echo "FAIL: the window of $name names ${applications:-no application} as its application, and no menu entry in $menu_entries is ${applications:+$applications.desktop or }has it as StartupWMClass, so a desktop shows the window without its icon and apart from its launcher"
+    if [ -n "$applications" ]; then
+      named="names $applications as its application, and no menu entry in $menu_entries has that as its file name or as StartupWMClass"
+    else
+      named="names no application"
+    fi
+    echo "FAIL: the window of $name $named, so a desktop shows it without its icon and apart from its launcher"
     exit 1
   fi
 fi

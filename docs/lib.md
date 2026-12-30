@@ -89,6 +89,7 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 - `program` names the window's program where it is not `meta.mainProgram`. The default is `lib.getExe app`.
 - `seconds` is how long the program must stay up once its window is there. The default is 20.
 - `windowSeconds` is how long the window may take, 120 by default. The check goes on as soon as the window shows, so only a program without one waits that long, and a loaded machine does not fail a program that is slow to start.
+- A window names its application through the toolkit. Qt takes `setDesktopFileName`, or else the program's file name up to the first dot, which is nothing for the `.foo-wrapped` a Nix wrapper leaves. Patch the call in, or keep the program under its own name in `libexec` and write its wrapper to `bin` with `makeQtWrapper`.
 - `absent` turns on [`runtimeLookups`](#what-a-program-asks-for) for the same run and names what may be missing. `absent = { };` allows nothing to be. Set it: a window shows just as well when half of the program's helpers are missing.
 - The window is read from the compositor, not from the program's output, so the check needs no knowledge of the app.
 - [`versionCheckHook`](packaging/testing.md#a-program-that-starts) in the package proves that the program starts. It never opens the window.
