@@ -6257,6 +6257,29 @@ check "a clone with a remote is left to its Maintenance run" "0" "$(grep -c 'ref
 check "a lock that cannot be read is said, and does not pass" "1 0" "$(grep -c '^FAIL  unlocked: could not read ' "$d/section") $(grep -c '^ok    unlocked' "$d/section")"
 check "a flake with no nixpkgs input of its own passes" "1" "$(grep -c '^ok    own: ' "$d/section")"
 
+echo "Test 119: runtimeLookups fails a program that asked for a command or a library it could not find, and one whose declared gap is closed"
+d="$WORK/t119"
+mkdir -p "$d"
+looked_up() {
+  nix build --no-link -L --impure --expr "import $standard_root/tests/fixtures/runtime-lookups.nix { nixpkgs = $pinned_nixpkgs; standard = $standard_root; run = \"$this_run\"; which = \"$1\"; }" >"$d/$1.log" 2>&1
+}
+looked_up asks
+check "a program that shrugs off a missing command fails, and the failure names the command" "1 1" \
+  "$? $(grep -c '^lookups.*FAIL: the program asked for the command lspci and' "$d/asks.log")"
+looked_up opens
+check "so does one that shrugs off a missing library, and nothing else it probed is named" "1 1 1" \
+  "$? $(grep -c '^lookups.*FAIL: ' "$d/opens.log") $(grep -c '^lookups.*FAIL: the program asked for the library libabsent.so.7 and' "$d/opens.log")"
+looked_up has
+check "a program that was given the command passes" "0" "$?"
+looked_up declared
+check "a gap declared with its reason passes and is said" "0 1" "$? $(grep -c 'ok: the command lspci is missing, as declared: no GPU here' "$d/declared.log")"
+looked_up stale
+check "a declared gap the program no longer has fails" "1 1" "$? $(grep -c '^lookups.*FAIL: absent names the command lspci, and the program found it' "$d/stale.log")"
+looked_up nothing
+check "a script that traces no program fails" "1 1" "$? $(grep -c '^lookups.*FAIL: the script traced no program' "$d/nothing.log")"
+looked_up broken
+check "a script that fails fails the check with its status" "1 1" "$? $(grep -c '^lookups.*FAIL: the script ended with 1 ' "$d/broken.log")"
+
 echo
 echo "------------------------------------------"
 echo "passed: $pass   failed: $fail"

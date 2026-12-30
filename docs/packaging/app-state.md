@@ -45,6 +45,7 @@ A derivation names its dependencies and reaches them by store path.
 A profile holds whatever that machine has installed: the program can be another version, or absent, and nothing reports it at runtime.
 
 Interfaces NixOS itself defines stay allowed: `/run/opengl-driver` is the graphics contract, and a daemon's socket under `/run` is that daemon's address.
+Another distribution has no `/run/opengl-driver`, so a package that draws or computes on a GPU finds none there until Home Manager's `targets.genericLinux.gpu` creates it.
 
 ## Replacing an environment makes you own it
 

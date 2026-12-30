@@ -56,6 +56,7 @@ checks.apply-commands-parse = inputs.std.lib.commandsParse {
 | `requirementsCoveredCheck { pkgs, env, src, file?, ignore? }` | A [Python env plus upstream source](packaging/python.md) | Every requirement in the source's requirements file is a distribution in the built env. |
 | `guiStartsBare { pkgs, app, program?, seconds?, windowSeconds? }` | A package whose program opens a window | The program shows a top-level window in a [bare session](#a-gui-in-a-bare-session) and still runs `seconds` later. |
 | `inBareSession { pkgs, name, script, nativeBuildInputs? }` | A program that has to do its work in a session | `script` succeeds in that same bare session. |
+| `runtimeLookups { pkgs, name, script, absent?, nativeBuildInputs? }` | Any package whose program starts other programs or opens libraries by name | Every command and library the program [asked for while it ran](#what-a-program-asks-for) was there. |
 | `sourceContainsPatch { pkgs, src, patch }` | The heal predicate of a [temporary patch](packaging/temporary-fixes.md) | It builds only when the patch applies in reverse, which means the source already carries the change. It never builds the package. |
 
 ### A GUI in a bare session
@@ -89,6 +90,27 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 - `windowSeconds` is how long the window may take, 120 by default. The check goes on as soon as the window shows, so only a program without one waits that long, and a loaded machine does not fail a program that is slow to start.
 - The window is read from the compositor, not from the program's output, so the check needs no knowledge of the app.
 - [`versionCheckHook`](packaging/testing.md#a-program-that-starts) in the package proves that the program starts. It never opens the window.
+
+### What a program asks for
+
+A program that finds no `lspci` or no `libnvidia-ml.so.1` seldom says so: it reports no GPU and goes on. The package builds and starts, and works on every machine that has the missing part installed by chance.
+`runtimeLookups` runs the program under `strace` in a bare session, with nothing on `PATH`, and fails with the name of each command and library it looked for and found nowhere.
+
+```nix
+checks.runtime-lookups = inputs.std.lib.runtimeLookups {
+  inherit pkgs;
+  name = "foo-lookups";
+  script = ''
+    traced ${lib.getExe self'.packages.default} --scan
+  '';
+  absent."libcuda.so.1" = "it comes with the NVIDIA driver";
+};
+```
+
+- `script` starts the program with `traced` in front, and has it do the work that needs the helpers. What the program never does in the test is never looked up, so let it scan, open, convert or play.
+- `absent` names what may be missing, each with its reason. A name in it that the program does find fails the check.
+- A command counts as looked for when the program tried two folders for it, or tried to start it. A library is a name of the form `lib*.so*`.
+- A program that stays up is started with `&`; the script waits until its log shows the work and then ends it.
 
 ## Building blocks
 

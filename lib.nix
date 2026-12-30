@@ -235,6 +235,28 @@ rec {
       script = "bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString windowSeconds} ${toString seconds} ${program}";
     };
 
+  runtimeLookups =
+    {
+      pkgs,
+      name,
+      script,
+      absent ? { },
+      nativeBuildInputs ? [ ],
+    }:
+    inBareSession {
+      inherit pkgs name;
+      nativeBuildInputs = [
+        pkgs.strace
+        pkgs.gawk
+      ]
+      ++ nativeBuildInputs;
+      script = "bash ${./scripts/runtime-lookups.sh} ${pkgs.writeText "${name}-script" script} ${
+        pkgs.writeText "${name}-absent" (
+          pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (missing: reason: "${missing}\t${reason}\n") absent)
+        )
+      }";
+    };
+
   # requirements.txt coverage gate for env+source python apps: an app shipped
   # as python.withPackages + upstream source has no wheel metadata, so
   # pythonRuntimeDepsCheckHook never runs -- a new upstream requirement ships

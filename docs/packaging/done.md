@@ -1,6 +1,6 @@
 # When a package is done
 
-A package is done when all six questions have a yes that comes from evidence, not from the repo's own text.
+A package is done when all seven questions have a yes that comes from evidence, not from the repo's own text.
 The checks answer what a program can answer. A person answers the rest once, and again when upstream publishes a new major version.
 
 | Question | What a check holds | What a person does |
@@ -10,6 +10,7 @@ The checks answer what a program can answer. A person answers the rest once, and
 | Reason to exist: does the repo add something nixpkgs lacks? | `std-nixpkgs-overlap` asks for one line per package nixpkgs also has. | Check that the line is true, and say it in the README's first lines. A repo with nothing left to add is [put to rest](../fleet/rest.md). |
 | Current: is this upstream's latest version? | The Update run. A repository upstream moved fails it as `upstream-moved`. | For a repo of type `none` or `custom`, compare with upstream by hand. |
 | Works: does it run on every system it names? | CI on each system, [`versionCheckHook`](testing.md#a-program-that-starts) in the package, the repo's own [tests of the running program](testing.md), and `std-module-options`: every option is evaluated turned on. | Run what needs a device on that device, and say in the README which one it was. |
+| Whole: does the program find everything it looks for on a machine that has only this package? | [`runtimeLookups`](../lib.md#what-a-program-asks-for) names each command and library it asked for and did not get. | Compare with what upstream installs and what other distributions depend on: optional build features, `optdepends`, udev rules, D-Bus and systemd files, completions, man pages, and the `Exec` and `MimeType` lines of the desktop file. |
 | Docs: does everything the README names exist? | `std-option-reference`, `std-nix-blocks-parse` and the link check. | Run each command the pages show, and read each sentence against the code. |
 
 - A finding is fixed in its repo, or becomes an issue there when it cannot be fixed at once.

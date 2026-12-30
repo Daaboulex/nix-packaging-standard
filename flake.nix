@@ -1314,6 +1314,13 @@
             seconds = 5;
           };
 
+          checks.runtime-lookups = (import ./lib.nix).runtimeLookups {
+            inherit pkgs;
+            name = "runtime-lookups";
+            script = "traced ${pkgs.writeShellScript "asks-for-a-gpu" "command -v lspci || echo no GPU found"}";
+            absent.lspci = "the program of this check asks for it in vain";
+          };
+
           checks.std-fast-build-sized-once = pkgs.runCommand "std-fast-build-sized-once" { tree = ./.; } ''
             bash "$tree/scripts/check-fast-build-callers.sh" "$tree"
             touch "$out"
