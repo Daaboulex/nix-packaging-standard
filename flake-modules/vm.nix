@@ -112,6 +112,7 @@ let
         cfg.test
         {
           inherit (cfg) nodes;
+          node.pkgs = lib.mkForce cfg.pkgs;
         }
         {
           name = lib.mkForce "${name}-${desktop}";

@@ -163,6 +163,29 @@
                 touch "$out"
               '';
 
+          checks.std-vm-guests-are-of-the-system-asked-for =
+            let
+              guestOf = test: test.config.nodes.machine.nixpkgs.hostPlatform.system;
+              found = lib.genAttrs (import ./systems.nix) (
+                guest:
+                lib.filterAttrs (_: is: is != guest) (
+                  lib.mapAttrs (_: guestOf) inputs.self.legacyPackages.${system}.vmFor.${guest}
+                )
+              );
+            in
+            pkgs.runCommand "std-vm-guests-are-of-the-system-asked-for"
+              {
+                found = builtins.toJSON found;
+                expected = builtins.toJSON (lib.genAttrs (import ./systems.nix) (_: { }));
+              }
+              ''
+                if [ "$found" != "$expected" ]; then
+                  echo "machines asked for under vmFor.<system> that are of another system: $found"
+                  exit 1
+                fi
+                touch "$out"
+              '';
+
           checks.std-vm-desktops-have-one-screen =
             let
               screens =
