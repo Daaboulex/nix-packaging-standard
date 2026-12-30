@@ -45,6 +45,20 @@ let
     sway = {
       nixpkgsTest = "sway";
       tools = _: [ ];
+      machine =
+        { lib, ... }:
+        {
+          # why: nixpkgs' test driver and its sway test each give an aarch64 machine a screen, and a screenshot shows the one sway leaves empty
+          options.virtualisation.qemu.options = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            apply =
+              options:
+              if lib.count (lib.hasInfix "virtio-gpu-pci") options > 1 then
+                lib.remove "-device virtio-gpu-pci" options
+              else
+                options;
+          };
+        };
     };
     xfce = {
       nixpkgsTest = "xfce";
@@ -96,7 +110,9 @@ let
       modules = [
         by
         cfg.test
-        { inherit (cfg) nodes; }
+        {
+          inherit (cfg) nodes;
+        }
         {
           name = lib.mkForce "${name}-${desktop}";
           nodes.machine = {

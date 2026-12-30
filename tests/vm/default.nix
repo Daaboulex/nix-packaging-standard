@@ -180,7 +180,28 @@ in
       "xfce"
     ];
     nodes.machine.environment.systemPackages = [ probe ];
+    test.extraPythonPackages = python: [ python.pillow ];
     testScript = ''
+      import time
+
+      from PIL import Image, ImageChops
+
+
+      def drawn():
+          machine.screenshot("window")
+          red, green, blue = Image.open(machine.out_dir / "window.png").convert("RGB").split()
+          magenta = ImageChops.darker(ImageChops.darker(red, blue), ImageChops.invert(green))
+          return magenta.point(lambda value: 255 if value > 200 else 0).getbbox()
+
+
+      def drawn_in(window):
+          limit = time.monotonic() + 60
+          while not (box := drawn()):
+              assert time.monotonic() < limit, f"no screenshot shows the open window {window}"
+              machine.sleep(1)
+          return box
+
+
       with subtest("a program that was not started has no window"):
           assert not desktop.matching("std probe"), desktop.windows()
           try:
@@ -203,6 +224,22 @@ in
           desktop.start("std-probe")
           window = desktop.wait_for_window("std probe")
           assert window.title == "Std probe", window
+
+      with subtest("a screenshot shows it where its frame says"):
+          machine.sleep(3)
+          left, top, right, bottom = drawn_in(window)
+          if not isinstance(desktop, std_desktop.Cosmic):
+              frame = desktop.wait_for_window("std probe").frame
+              title_bar = 0 if isinstance(desktop, std_desktop.X11) else 60
+              off = (
+                  left - frame[0],
+                  top - frame[1],
+                  frame[0] + frame[2] - right,
+                  frame[1] + frame[3] - bottom,
+              )
+              assert all(
+                  -1 <= gap <= room for gap, room in zip(off, (4, 4 + title_bar, 4, 4), strict=True)
+              ), f"the frame is {frame} and the content is drawn in {(left, top, right, bottom)}"
 
       can_steer = not isinstance(desktop, std_desktop.Cosmic)
       if can_steer:

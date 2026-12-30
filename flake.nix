@@ -163,6 +163,33 @@
                 touch "$out"
               '';
 
+          checks.std-vm-desktops-have-one-screen =
+            let
+              screens =
+                test:
+                lib.length (
+                  lib.filter (lib.hasInfix "virtio-gpu-pci") test.config.nodes.machine.virtualisation.qemu.options
+                );
+              found = lib.genAttrs (import ./systems.nix) (
+                guest:
+                lib.filterAttrs (_: count: count > 1) (
+                  lib.mapAttrs (_: screens) inputs.self.legacyPackages.${system}.vmFor.${guest}
+                )
+              );
+            in
+            pkgs.runCommand "std-vm-desktops-have-one-screen"
+              {
+                found = builtins.toJSON found;
+                expected = builtins.toJSON (lib.genAttrs (import ./systems.nix) (_: { }));
+              }
+              ''
+                if [ "$found" != "$expected" ]; then
+                  echo "machines with more than one screen, where a screenshot can show the empty one: $found"
+                  exit 1
+                fi
+                touch "$out"
+              '';
+
           checks.std-actionlint-ignore-still-needed =
             pkgs.runCommand "std-actionlint-ignore-still-needed"
               {

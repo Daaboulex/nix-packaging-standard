@@ -315,20 +315,33 @@ class Sway(Desktop):
 
 
 class X11(Desktop):
+    def _listed(self) -> list[list[str]]:
+        return [line.split(maxsplit=2) for line in self.run("wmctrl -lx").splitlines()]
+
     def windows(self) -> list[Window]:
         front = self.run("xdotool getactivewindow 2>/dev/null || true").strip()
         found = []
-        for line in self.run("wmctrl -lGx").splitlines():
-            handle, _, left, top, wide, tall, rest = line.split(maxsplit=6)
+        for handle, _, rest in self._listed():
             app, _, title = re.split(
                 rf"\s+({self.machine.name}|N/A)\s?", rest, maxsplit=1
+            )
+            # why: wmctrl -G counts the title bar twice and names a place that much too low
+            status, told = self._ask(f"xdotool getwindowgeometry --shell {handle}")
+            if status != "0":
+                assert handle not in [listed[0] for listed in self._listed()], (
+                    f"xdotool gives no position and size for the open window {app}: {told}"
+                )
+                continue
+            place = dict(line.split("=", 1) for line in told.splitlines())
+            left, top, wide, tall = (
+                int(place[side]) for side in ("X", "Y", "WIDTH", "HEIGHT")
             )
             found.append(
                 Window(
                     app,
                     title,
                     front.isdigit() and int(front) == int(handle, 16),
-                    (int(left), int(top), int(wide), int(tall)),
+                    (left, top, wide, tall),
                     handle,
                 )
             )
