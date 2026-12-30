@@ -135,6 +135,7 @@
                 session-plasma = true;
                 session-sway = true;
                 session-xfce = true;
+                usb = false;
               };
               expected = {
                 inCi = {
@@ -142,6 +143,7 @@
                   aarch64-linux = {
                     vm-sandbox = false;
                     vm-service = false;
+                    vm-usb = false;
                   };
                 };
                 byName = tests;
