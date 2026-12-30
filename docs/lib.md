@@ -110,7 +110,7 @@ checks.runtime-lookups = inputs.std.lib.runtimeLookups {
 
 - `script` starts the program with `traced` in front, and has it do the work that needs the helpers. What the program never does in the test is never looked up, so let it scan, open, convert or play.
 - `absent` names what may be missing, each with its reason. A name in it that the program does find fails the check.
-- A command counts as looked for when the program tried two folders for it, or tried to start it. A library is a name of the form `lib*.so*`.
+- A command counts as looked for when the program tried two folders for it, or tried to start it. A library is a name of the form `lib*.so*`, and it is there when the same process got it in another version.
 - A program that stays up is started with `&`; the script waits until its log shows the work and then ends it.
 
 ## Building blocks

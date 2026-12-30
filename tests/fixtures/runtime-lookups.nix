@@ -17,6 +17,21 @@ let
         except OSError:
             print("no", library)
   '';
+  probes = pkgs.writeScript "probes" ''
+    #!${pkgs.python3}/bin/python3
+    import ctypes
+    for version in ["9", "8", "1"]:
+        try:
+            ctypes.CDLL("${pkgs.zlib}/lib/libz.so." + version)
+            break
+        except OSError:
+            print("not in version", version)
+  '';
+  loads = pkgs.writeScript "loads" ''
+    #!${pkgs.python3}/bin/python3
+    import ctypes
+    ctypes.CDLL("libz.so.1")
+  '';
   declared.lspci = "no GPU here";
   lookups =
     script: absent:
@@ -28,9 +43,13 @@ in
 {
   asks = lookups "traced ${asks}" { };
   opens = lookups "traced ${opens}" { };
+  probes = lookups "traced ${probes}" { };
   has = lookups "traced ${has}" { };
   declared = lookups "traced ${asks}" declared;
   stale = lookups "traced ${has}" declared;
+  staleLibrary = lookups "LD_LIBRARY_PATH=${pkgs.coreutils}/bin:${pkgs.zlib}/lib traced ${loads}" {
+    "libz.so.1" = "not here";
+  };
   nothing = lookups "true" { };
   broken = lookups "traced ${pkgs.coreutils}/bin/false" { };
 }

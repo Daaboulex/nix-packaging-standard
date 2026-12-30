@@ -38,6 +38,10 @@ traces=("$RUNTIME_LOOKUPS_TRACE"/process.*)
 
 # why: libepoxy, in every GTK program, asks for libGLX.so.1 before libGL.so.1, and no Linux has a library of that name
 awk -v on_no_system=libGLX.so.1 '
+  function of_any_version(library) {
+    sub(/\.so.*/, "", library)
+    return library
+  }
   match($0, /"[^"]*"/) {
     path = substr($0, RSTART + 1, RLENGTH - 2)
     if (path !~ /^\/.*[^\/]$/) next
@@ -50,6 +54,8 @@ awk -v on_no_system=libGLX.so.1 '
     else if (folder ~ /\/s?bin$/) kind = "command"
     else next
     if (name == on_no_system) next
+    if (kind == "library" && found) loaded[FILENAME, of_any_version(name)] = 1
+    if (kind == "library" && gone) wanted[FILENAME, name] = 1
     if (found) got[kind, name] = 1
     else if (gone && !((kind, name, folder) in tried)) {
       tried[kind, name, folder] = 1
@@ -57,9 +63,13 @@ awk -v on_no_system=libGLX.so.1 '
     }
   }
   END {
+    for (key in wanted) {
+      split(key, part, SUBSEP)
+      if (!((part[1], of_any_version(part[2])) in loaded)) unmet[part[2]] = 1
+    }
     for (key in places) {
       split(key, part, SUBSEP)
-      if (part[1] == "library" || places[key] > 1) print part[1] "\t" part[2] "\t" ((key in got) ? "found" : "missing")
+      if (part[1] == "library" ? part[2] in unmet || key in got : places[key] > 1) print part[1] "\t" part[2] "\t" ((key in got) ? "found" : "missing")
     }
   }
 ' "${traces[@]}" | sort >"$work/lookups"

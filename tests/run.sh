@@ -6275,12 +6275,16 @@ check "a program that shrugs off a missing command fails, and the failure names 
 looked_up opens
 check "so does one that shrugs off a missing library, and nothing else it probed is named, nor the one name no system has" "1 1 1" \
   "$? $(grep -c '^lookups.*FAIL: ' "$d/opens.log") $(grep -c '^lookups.*FAIL: the program asked for the library libabsent.so.7 and' "$d/opens.log")"
+looked_up probes
+check "a program that tries a library by version until one answers passes" "0" "$?"
 looked_up has
 check "a program that was given the command passes" "0" "$?"
 looked_up declared
 check "a gap declared with its reason passes and is said" "0 1" "$? $(grep -c 'ok: the command lspci is missing, as declared: no GPU here' "$d/declared.log")"
 looked_up stale
 check "a declared gap the program no longer has fails" "1 1" "$? $(grep -c '^lookups.*FAIL: absent names the command lspci, and the program found it' "$d/stale.log")"
+looked_up staleLibrary
+check "and so does a declared library" "1 1" "$? $(grep -c '^lookups.*FAIL: absent names the library libz.so.1, and the program found it' "$d/staleLibrary.log")"
 looked_up nothing
 check "a script that traces no program fails" "1 1" "$? $(grep -c '^lookups.*FAIL: the script traced no program' "$d/nothing.log")"
 looked_up broken
