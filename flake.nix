@@ -1390,6 +1390,24 @@
               touch "$out"
             '';
 
+          checks.sandboxed-says-what-it-lacks =
+            let
+              needsTheSessionBus = inputs.self.lib.sandboxed {
+                inherit pkgs;
+                permissions = combinators: [ (combinators.session-bus { }) ];
+                package = pkgs.hello;
+              };
+            in
+            pkgs.runCommand "sandboxed-says-what-it-lacks" { } ''
+              export HOME=$TMPDIR XDG_RUNTIME_DIR=$TMPDIR
+              started=0
+              ${lib.getExe needsTheSessionBus} 2>said || started=$?
+              cat said
+              [ "$started" -eq 1 ]
+              echo "${lib.getExe needsTheSessionBus}: there is no session bus at $TMPDIR/bus" | diff - said
+              touch "$out"
+            '';
+
           checks.gui-starts-bare = (import ./lib.nix).guiStartsBare {
             inherit pkgs;
             app = pkgs.mesa-demos;

@@ -63,10 +63,13 @@ let
                 fi
                 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
               '')
-              # why: the cleanup jail.nix adds with dbus stops early when the filter is already gone, and leaves its folder
+              # why: the cleanup jail.nix adds with dbus fails when the filter never started, and leaves its folder when the filter is already gone
               (add-cleanup ''
                 if [ -n "''${PROXIED_DBUS_SOCKET_DIR-}" ]; then
                   rm -rf "$PROXIED_DBUS_SOCKET_DIR"
+                fi
+                if [ -z "''${PROXY_PID-}" ]; then
+                  return
                 fi
               '')
               (dbus rules)
