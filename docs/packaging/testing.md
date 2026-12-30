@@ -116,6 +116,7 @@ A desktop is added in `flake-modules/vm.nix` and `vm/std_desktop.py`: the name o
 
 With `usb` on, the kernel's own `dummy_hcd` gives `machine` eight USB ports, and `usb` in the script plugs in a device of any vendor and product.
 It proves the udev rules of a package or a module without the device.
+The device answers nothing, so the machine's kernel leaves its own drivers for controllers aside, which would drop it.
 
 ```nix
 perSystem.std.vm.device = {

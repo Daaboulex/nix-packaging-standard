@@ -164,6 +164,12 @@ in
           usb.unplug(named)
           machine.fail(f"test -e {named.hidraw}")
 
+      with subtest("a controller the kernel has a driver of its own for is there too"):
+          for product, vendor in (("0ce6", "054c"), ("2009", "057e")):
+              controller = usb.plug(vendor, product)
+              assert not usb.opens("alice", controller.hidraw), controller
+              usb.unplug(controller)
+
       with subtest("and more of them one after the other than the kernel takes at a time"):
           for _ in range(5):
               usb.unplug(usb.plug("0fd9", "0063"))

@@ -90,6 +90,8 @@ let
         "libcomposite"
       ];
       extraModprobeConfig = "options dummy_hcd num=8";
+      # why: the kernel's drivers for some controllers ask them questions, and give up a device that does not answer
+      kernelParams = [ "hid.ignore_special_drivers=1" ];
     };
     extraPythonPackages = python: lib.optional cfg.usb (scriptHelper ../vm/std_usb.py python);
     testScript = lib.mkIf cfg.usb (
