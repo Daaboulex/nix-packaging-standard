@@ -5816,8 +5816,8 @@ d="$WORK/t110"
 mkdir -p "$d"
 pinned_nixpkgs=$(nix eval --impure --raw --expr "(builtins.getFlake \"$standard_root\").inputs.nixpkgs.outPath")
 started_bare() {
-  printf 'let pkgs = import (/. + "%s") { system = builtins.currentSystem; }; flower = pkgs.weston + "/bin/weston-flower"; in (import (/. + "%s/lib.nix")).guiStartsBare { inherit pkgs; app = pkgs.weston; seconds = 5; windowSeconds = %s; program = %s; }' \
-    "$pinned_nixpkgs" "$standard_root" "${2:-60}" "$1"
+  printf 'let pkgs = import (/. + "%s") { system = builtins.currentSystem; }; flower = pkgs.weston + "/bin/weston-flower"; in (import (/. + "%s/lib.nix")).guiStartsBare { inherit pkgs; app = pkgs.weston; seconds = 5; windowSeconds = %s; program = %s; %s }' \
+    "$pinned_nixpkgs" "$standard_root" "${2:-60}" "$1" "${3:-}"
 }
 nix build --no-link --impure --expr "$(started_bare 'flower')" >"$d/shows.log" 2>&1
 check "a program that shows a window and is still running at the end passes, in the Nix sandbox" "0" "$?"
@@ -5837,6 +5837,12 @@ check "a program that exits before it shows a window fails with its status" "1 1
 nix build --no-link --impure --expr "$(started_bare 'pkgs.writeShellScript "shows-then-exits" ("timeout 2 " + flower + "; exit 3")')" >"$d/crash.log" 2>&1
 check "a program that shows a window and then exits fails with its status" "1 1" \
   "$? $(grep -c 'FAIL: weston-.* showed a window and then exited with 3, in' "$d/crash.log")"
+asks_first='pkgs.writeShellScript "asks" ("command -v lspci || echo no GPU found; exec " + flower)'
+nix build --no-link -L --impure --expr "$(started_bare "$asks_first" 60 'absent = { };')" >"$d/asks.log" 2>&1
+check "with absent, a program that shows its window and asked for a command in vain fails, and the failure names the command" "1 1 1" \
+  "$? $(grep -c '^gui-starts-bare.*showed a top-level window on Wayland' "$d/asks.log") $(grep -c '^gui-starts-bare.*FAIL: the program asked for the command lspci and' "$d/asks.log")"
+nix build --no-link -L --impure --expr "$(started_bare "$asks_first" 60 'absent.lspci = "no GPU here";')" >"$d/declared.log" 2>&1
+check "with that command declared absent it passes" "0" "$?"
 check "the standard builds the helper as a check of its own, so CI runs it in the sandbox on every system it builds" "1" \
   "$(grep -c '^ *checks.gui-starts-bare = (import ./lib.nix).guiStartsBare {$' "$standard_root/flake.nix")"
 echo "Test 111: a repo that opts into SecretSpec has its manifest loaded by the tool, every name it reads held to it, and its encrypted file left alone"
@@ -6267,7 +6273,7 @@ looked_up asks
 check "a program that shrugs off a missing command fails, and the failure names the command" "1 1" \
   "$? $(grep -c '^lookups.*FAIL: the program asked for the command lspci and' "$d/asks.log")"
 looked_up opens
-check "so does one that shrugs off a missing library, and nothing else it probed is named" "1 1 1" \
+check "so does one that shrugs off a missing library, and nothing else it probed is named, nor the one name no system has" "1 1 1" \
   "$? $(grep -c '^lookups.*FAIL: ' "$d/opens.log") $(grep -c '^lookups.*FAIL: the program asked for the library libabsent.so.7 and' "$d/opens.log")"
 looked_up has
 check "a program that was given the command passes" "0" "$?"

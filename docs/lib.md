@@ -54,7 +54,7 @@ checks.apply-commands-parse = inputs.std.lib.commandsParse {
 | `pristineBinaryCheck { pkgs, package, binaryPath, name? }` | A [prebuilt binary that reads its own file](packaging/prebuilt-binaries.md) | The installed binary is byte-identical to `package.src`. |
 | `pythonSitePackagesCheck { pkgs, drv, package, name? }` | A [first-party Python app](packaging/python.md) | The built output ships one top-level import package and its dist-info. |
 | `requirementsCoveredCheck { pkgs, env, src, file?, ignore? }` | A [Python env plus upstream source](packaging/python.md) | Every requirement in the source's requirements file is a distribution in the built env. |
-| `guiStartsBare { pkgs, app, program?, seconds?, windowSeconds? }` | A package whose program opens a window | The program shows a top-level window in a [bare session](#a-gui-in-a-bare-session) and still runs `seconds` later. |
+| `guiStartsBare { pkgs, app, program?, seconds?, windowSeconds?, absent? }` | A package whose program opens a window | The program shows a top-level window in a [bare session](#a-gui-in-a-bare-session) and still runs `seconds` later. With `absent` it also finds every command and library it [asks for](#what-a-program-asks-for). |
 | `inBareSession { pkgs, name, script, nativeBuildInputs? }` | A program that has to do its work in a session | `script` succeeds in that same bare session. |
 | `runtimeLookups { pkgs, name, script, absent?, nativeBuildInputs? }` | Any package whose program starts other programs or opens libraries by name | Every command and library the program [asked for while it ran](#what-a-program-asks-for) was there. |
 | `sourceContainsPatch { pkgs, src, patch }` | The heal predicate of a [temporary patch](packaging/temporary-fixes.md) | It builds only when the patch applies in reverse, which means the source already carries the change. It never builds the package. |
@@ -88,6 +88,7 @@ checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
 - `program` names the window's program where it is not `meta.mainProgram`. The default is `lib.getExe app`.
 - `seconds` is how long the program must stay up once its window is there. The default is 20.
 - `windowSeconds` is how long the window may take, 120 by default. The check goes on as soon as the window shows, so only a program without one waits that long, and a loaded machine does not fail a program that is slow to start.
+- `absent` turns on [`runtimeLookups`](#what-a-program-asks-for) for the same run and names what may be missing. `absent = { };` allows nothing to be. Set it: a window shows just as well when half of the program's helpers are missing.
 - The window is read from the compositor, not from the program's output, so the check needs no knowledge of the app.
 - [`versionCheckHook`](packaging/testing.md#a-program-that-starts) in the package proves that the program starts. It never opens the window.
 

@@ -11,10 +11,11 @@ let
   opens = pkgs.writeScript "opens" ''
     #!${pkgs.python3}/bin/python3
     import ctypes
-    try:
-        ctypes.CDLL("libabsent.so.7")
-    except OSError:
-        print("no library")
+    for library in ["libGLX.so.1", "libabsent.so.7"]:
+        try:
+            ctypes.CDLL(library)
+        except OSError:
+            print("no", library)
   '';
   declared.lspci = "no GPU here";
   lookups =

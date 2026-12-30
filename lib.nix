@@ -228,12 +228,22 @@ rec {
       program ? pkgs.lib.getExe app,
       seconds ? 20,
       windowSeconds ? 120,
+      absent ? null,
     }:
-    inBareSession {
-      inherit pkgs;
+    let
       name = "gui-starts-bare-${app.name}";
-      script = "bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString windowSeconds} ${toString seconds} ${program}";
-    };
+      shows = "bash ${./scripts/gui-starts-bare.sh} ${pkgs.lib.escapeShellArg app.name} ${toString windowSeconds} ${toString seconds}";
+    in
+    if absent == null then
+      inBareSession {
+        inherit pkgs name;
+        script = "${shows} ${program}";
+      }
+    else
+      runtimeLookups {
+        inherit pkgs name absent;
+        script = "${shows} traced ${program}";
+      };
 
   runtimeLookups =
     {
