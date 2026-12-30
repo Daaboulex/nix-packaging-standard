@@ -18,6 +18,7 @@ inputs.foo-theme = {
 
 - Its version is the day of its commit, from `inputs.foo-theme.lastModifiedDate`.
 - A source that is followed by its releases, or is too large to fetch at every evaluation, keeps its pin in a JSON file. The flake's [`after-lock-update`](ci.md) app points that file at the newest release, in the same weekly run.
+- A patch fetched from another distribution is such a source too, and it is tied to the version it patches. Look at that distribution's newest one whenever a dependency the patch is about gets a new major version: it may apply, build, and no longer be enough.
 - Keep a fixed commit only for a file that must not change, and say why in the repo's docs.
 
 ## Exit codes
