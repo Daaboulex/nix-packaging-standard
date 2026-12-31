@@ -72,6 +72,37 @@ let
         })
       ];
   };
+
+  everyDesktop = [
+    "cinnamon"
+    "cosmic"
+    "gnome"
+    "plasma"
+    "sway"
+    "xfce"
+  ];
+
+  whereTheProbeIsDrawn = ''
+    import time
+    from datetime import timedelta
+
+    from PIL import Image, ImageChops
+
+
+    def drawn():
+        machine.screenshot("window")
+        red, green, blue = Image.open(machine.out_dir / "window.png").convert("RGB").split()
+        magenta = ImageChops.darker(ImageChops.darker(red, blue), ImageChops.invert(green))
+        return magenta.point(lambda value: 255 if value > 200 else 0).getbbox()
+
+
+    def drawn_in(window):
+        limit = time.monotonic() + 60
+        while not (box := drawn()):
+            assert time.monotonic() < limit, f"no screenshot shows the open window {window}"
+            machine.sleep(timedelta(seconds=1))
+        return box
+  '';
 in
 {
   sandbox = {
@@ -233,38 +264,30 @@ in
     '';
   };
 
-  session = {
-    desktops = [
-      "cinnamon"
-      "cosmic"
-      "gnome"
-      "plasma"
-      "sway"
-      "xfce"
-    ];
+  idle = {
+    desktops = everyDesktop;
+    check = false;
     nodes.machine.environment.systemPackages = [ probe ];
     test.extraPythonPackages = python: [ python.pillow ];
     testScript = ''
-      import time
-      from datetime import timedelta
+      ${whereTheProbeIsDrawn}
 
-      from PIL import Image, ImageChops
+      desktop.start("std-probe")
+      drawn_in(desktop.wait_for_window("std probe"))
 
+      with subtest("the screen shows the desktop however long nobody touches it"):
+          for minutes in range(1, 36):
+              time.sleep(60)
+              assert drawn(), f"after {minutes} idle minutes the screen no longer shows the open window"
+    '';
+  };
 
-      def drawn():
-          machine.screenshot("window")
-          red, green, blue = Image.open(machine.out_dir / "window.png").convert("RGB").split()
-          magenta = ImageChops.darker(ImageChops.darker(red, blue), ImageChops.invert(green))
-          return magenta.point(lambda value: 255 if value > 200 else 0).getbbox()
-
-
-      def drawn_in(window):
-          limit = time.monotonic() + 60
-          while not (box := drawn()):
-              assert time.monotonic() < limit, f"no screenshot shows the open window {window}"
-              machine.sleep(timedelta(seconds=1))
-          return box
-
+  session = {
+    desktops = everyDesktop;
+    nodes.machine.environment.systemPackages = [ probe ];
+    test.extraPythonPackages = python: [ python.pillow ];
+    testScript = ''
+      ${whereTheProbeIsDrawn}
 
       with subtest("a program that was not started has no window"):
           assert not desktop.matching("std probe"), desktop.windows()

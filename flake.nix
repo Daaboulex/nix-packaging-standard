@@ -125,7 +125,7 @@
                   guest: needsKvm inputs.self.legacyPackages.${system}.vmFor.${guest}
                 );
               };
-              tests = {
+              inCi = {
                 sandbox = false;
                 sandboxed-window-sway = true;
                 service = false;
@@ -137,9 +137,19 @@
                 session-xfce = true;
                 usb = false;
               };
+              tests =
+                inCi
+                // lib.genAttrs [
+                  "idle-cinnamon"
+                  "idle-cosmic"
+                  "idle-gnome"
+                  "idle-plasma"
+                  "idle-sway"
+                  "idle-xfce"
+                ] (_: true);
               expected = {
                 inCi = {
-                  x86_64-linux = lib.mapAttrs' (name: lib.nameValuePair "vm-${name}") tests;
+                  x86_64-linux = lib.mapAttrs' (name: lib.nameValuePair "vm-${name}") inCi;
                   aarch64-linux = {
                     vm-sandbox = false;
                     vm-service = false;
@@ -212,9 +222,11 @@
                 lib.length (
                   lib.filter (lib.hasInfix "virtio-gpu-pci") test.config.nodes.machine.virtualisation.qemu.options
                 );
-              found = lib.filterAttrs (_: count: count > 1) (
-                lib.mapAttrs (_: screens) inputs.self.legacyPackages.${system}.vm
-              );
+              # why: this test runs on every desktop, and looking at a second one there takes memory a CI runner does not have
+              everyDesktop = lib.filterAttrs (
+                name: _: lib.hasPrefix "session-" name
+              ) inputs.self.legacyPackages.${system}.vm;
+              found = lib.filterAttrs (_: count: count > 1) (lib.mapAttrs (_: screens) everyDesktop);
             in
             pkgs.runCommand "std-vm-desktops-have-one-screen" { found = builtins.toJSON found; } ''
               if [ "$found" != "{}" ]; then

@@ -84,6 +84,7 @@ A value from Nix goes into the script as JSON, `json.loads(${builtins.toJSON (bu
 `desktops` runs the test once on each desktop it names: nixpkgs' own test of that desktop, with its user logged in, the repo's `nodes.machine` added and the repo's script in place of nixpkgs'.
 The script gets `desktop`, the session of that user, which answers the same way on each.
 The machine has 2 GB of memory. An app that needs more sets `nodes.machine.virtualisation.memorySize`.
+A desktop nobody touches keeps its screen on, stays unlocked and never suspends, so a test can take as long as it needs. These are system-wide defaults, which a setting of the user overrides.
 
 ```nix
 perSystem.std.vm.window = {
@@ -110,7 +111,8 @@ perSystem.std.vm.window = {
 
 COSMIC tells other programs which windows are open and nothing more. There `active` is never true, `frame` is all zero, and asking for the focus or closing a window ends the test with that reason.
 
-A desktop is added in `flake-modules/vm.nix` and `vm/std_desktop.py`: the name of nixpkgs' test of it, the tool that lists its windows, and the standard's own test on it.
+A desktop is added in `flake-modules/vm.nix` and `vm/std_desktop.py`: the name of nixpkgs' test of it, the tool that lists its windows, the settings that keep its screen on, and the standard's own tests on it.
+CI does not run the one that leaves a desktop alone for 35 minutes: `nix build -L .#vm.idle-<desktop>` in the standard.
 
 ## A test with a USB device
 

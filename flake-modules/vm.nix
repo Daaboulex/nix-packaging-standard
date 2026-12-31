@@ -14,13 +14,35 @@ let
     pkgs.xdotool
   ];
 
+  dconfDefaults = settings: { programs.dconf.profiles.user.databases = [ { inherit settings; } ]; };
+
+  xfconfDefault = channel: group: name: value: {
+    environment.etc."xdg/xfce4/xfconf/xfce-perchannel-xml/${channel}.xml".text = ''
+      <?xml version="1.0" encoding="UTF-8"?>
+      <channel name="${channel}" version="1.0">
+        <property name="${group}" type="empty">
+          <property name="${name}" type="bool" value="${lib.boolToString value}"/>
+        </property>
+      </channel>
+    '';
+  };
+
+  # why: nobody touches a test machine, and a desktop left alone turns its screen off, locks it or suspends the machine
   desktops = {
     cinnamon = {
       nixpkgsTest = "cinnamon";
       tools = x11Tools;
-      machine.services.displayManager.autoLogin = {
-        enable = true;
-        user = "alice";
+      machine = {
+        imports = [
+          (dconfDefaults {
+            "org/cinnamon/desktop/session".idle-delay = lib.gvariant.mkUint32 0;
+            "org/cinnamon/settings-daemon/plugins/power".sleep-display-ac = lib.gvariant.mkInt32 0;
+          })
+        ];
+        services.displayManager.autoLogin = {
+          enable = true;
+          user = "alice";
+        };
       };
     };
     cosmic = {
@@ -30,6 +52,12 @@ let
         { pkgs, ... }:
         {
           environment.cosmic.excludePackages = [ pkgs.cosmic-initial-setup ];
+          environment.systemPackages =
+            map (limit: pkgs.writeTextDir "share/cosmic/com.system76.CosmicIdle/v1/${limit}" "None")
+              [
+                "screen_off_time"
+                "suspend_on_ac_time"
+              ];
           # why: nixpkgs' test starts its own round of programs at the login
           systemd.user.units."app-cosmicTest@autostart.service".enable = false;
         };
@@ -37,10 +65,24 @@ let
     gnome = {
       nixpkgsTest = "gnome";
       tools = _: [ ];
+      machine = dconfDefaults {
+        "org/gnome/desktop/session".idle-delay = lib.gvariant.mkUint32 0;
+      };
     };
     plasma = {
       nixpkgsTest = "plasma6";
       tools = pkgs: [ pkgs.kdotool ];
+      machine.environment.etc = {
+        "xdg/kscreenlockerrc".text = ''
+          [Daemon]
+          Autolock=false
+        '';
+        "xdg/powerdevilrc".text = ''
+          [AC][Display]
+          DimDisplayWhenIdle=false
+          TurnOffDisplayWhenIdle=false
+        '';
+      };
     };
     sway = {
       nixpkgsTest = "sway";
@@ -63,6 +105,10 @@ let
     xfce = {
       nixpkgsTest = "xfce";
       tools = x11Tools;
+      machine.imports = [
+        (xfconfDefault "xfce4-power-manager" "xfce4-power-manager" "presentation-mode" true)
+        (xfconfDefault "xfce4-screensaver" "saver" "enabled" false)
+      ];
     };
   };
 
