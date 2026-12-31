@@ -114,6 +114,9 @@ let
     ''
   );
 
+  # why: nixpkgs' tests name programs of the guest through this argument, which is the package set of the host unless it is set
+  guestPackages = cfg: { _module.args.pkgs = lib.mkForce cfg.pkgs; };
+
   runBy = host: emulated: {
     hostPkgs = lib.mkForce inputs.nixpkgs.legacyPackages.${host};
     requiredFeatures = lib.mkIf emulated { kvm = lib.mkForce false; };
@@ -125,6 +128,7 @@ let
       imports = [
         by
         cfg.test
+        (guestPackages cfg)
         (usbPorts cfg)
         exactDurations
       ];
@@ -144,6 +148,7 @@ let
       modules = [
         by
         cfg.test
+        (guestPackages cfg)
         (usbPorts cfg)
         exactDurations
         {
@@ -264,7 +269,7 @@ in
                 type = types.raw;
                 default = pkgs;
                 defaultText = lib.literalExpression "pkgs";
-                description = "The package set of the machines.";
+                description = "The package set of the machines, and what `pkgs` means in `test`.";
               };
             };
           }

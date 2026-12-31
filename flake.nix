@@ -188,6 +188,32 @@
                 touch "$out"
               '';
 
+          checks.std-vm-guests-are-the-same-from-any-machine =
+            let
+              guestFrom =
+                host: name:
+                builtins.unsafeDiscardStringContext
+                  inputs.self.legacyPackages.${host}.vmFor.${system}.${name}.config.nodes.machine.system.build.toplevel.drvPath;
+              found = lib.genAttrs (lib.remove system (import ./systems.nix)) (
+                host:
+                lib.filter (name: guestFrom host name != guestFrom system name) (
+                  lib.attrNames inputs.self.legacyPackages.${system}.vmFor.${system}
+                )
+              );
+            in
+            pkgs.runCommand "std-vm-guests-are-the-same-from-any-machine"
+              {
+                found = builtins.toJSON found;
+                expected = builtins.toJSON (lib.mapAttrs (_: _: [ ]) found);
+              }
+              ''
+                if [ "$found" != "$expected" ]; then
+                  echo "${system} guests that change with the machine that runs the test, so they hold programs of that machine: $found"
+                  exit 1
+                fi
+                touch "$out"
+              '';
+
           checks.std-vm-desktops-have-one-screen =
             let
               screens =

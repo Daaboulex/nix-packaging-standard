@@ -60,7 +60,7 @@ perSystem.std.vm.daemon = {
 | `emulate` | On: CI also runs it where it has no KVM. For a test that boots one machine and looks at a service. |
 | `check` | Off: no check is made, and a person runs it by name. For a test that needs the network, a device or hours. |
 | `test` | Every other option of a NixOS test, such as `enableOCR`. |
-| `pkgs` | The package set of the machines. The default is the flake's own. |
+| `pkgs` | The package set of the machines, and what `pkgs` means in `test`. The default is the flake's own. |
 
 A duration in the script is a `timedelta`: `machine.sleep(timedelta(seconds=3))`, after `from datetime import timedelta`. nixpkgs' test driver calls a bare number deprecated, and a test here fails on it, so that no test breaks on the day nixpkgs refuses it. The `desktop` helpers take plain seconds.
 
