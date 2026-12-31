@@ -3266,7 +3266,6 @@ check "its class is the class of the step that stopped it, or runner-error when 
   "$(grep -cF "ERROR_TYPE: \${{ (needs.update.result == 'failure' && (needs.update.outputs.stopped_class || 'runner-error')) || " "$uwf")"
 check "each stage of the Update job names its class" "5" "$(grep -cE 'stage="[^"]+" class=[a-z-]+$' "$uwf")"
 check "the update log is kept on every day the cadence did not skip" "1" "$(grep -cF "if: always() && steps.cadence.outputs.run != 'no'" "$uwf")"
-check "the attempt branch of a failed update job is kept" "1" "$(grep -cF "KEEP: \${{ (needs.update.result == 'failure' || " "$uwf")"
 awk '/- name: Gather the failure logs$/ { f = 1 } f && /^ +run: \|$/ { r = 1; next } r && $0 != "" && $0 !~ /^          / { exit } r { sub(/^          /, ""); print }' "$uwf" |
   sed "s#/tmp/#$d/#g" >"$d/gather.sh"
 classed() { # classed <update job result> <class of the step that stopped> -> the class the report files
@@ -3280,6 +3279,32 @@ check "a failed update job that sent no log lost its runner" "runner-lost" "$(cl
 check "one that sent its log, even an empty one, keeps the class of the step that stopped it" "runner-error" "$(classed failure runner-error)"
 rm "$d/logs/log-update.log"
 check "an update job that succeeded is not lost for a log that is missing" "updater-error" "$(classed success updater-error)"
+
+echo "Test 46c: a failed attempt is kept on a branch, whatever the version is called"
+d="$WORK/t46c"
+mkdir -p "$d/std"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$d/std/report-failure.sh"
+awk '/- name: Report the failure$/ { f = 1 } f && /^ +run: \|$/ { r = 1; next } r && $0 != "" && $0 !~ /^          / { exit } r { sub(/^          /, ""); print }' "$uwf" |
+  sed "s#/tmp/#$d/#g" >"$d/report.sh"
+attempted() { # attempted <version> -> the branch the step pushed, and the one it names for the step that retires the others
+  rm -rf "$d/origin" "$d/repo" "$d/out"
+  git init -q --bare "$d/origin"
+  git init -q -b main "$d/repo"
+  (cd "$d/repo" && git remote add origin "$d/origin" && echo pin >sources.json &&
+    env STD="$d/std" GITHUB_OUTPUT="$d/out" GITHUB_REPOSITORY=someone/two-sources PKG=two-sources NEW_VERSION="$1" \
+      FAIL_CLASS=build-error ERROR_TYPE=build-error bash -e "$d/report.sh" >"$d/log" 2>&1) || return 9
+  git -C "$d/origin" for-each-ref --format='%(refname:short)' refs/heads | tr '\n' ' '
+  sed -n 's/^branch=//p' "$d/out"
+}
+check "a plain version names it" "update/two-sources-1.2-rc1+b_3 update/two-sources-1.2-rc1+b_3" "$(attempted 1.2-rc1+b_3)"
+check "so do the versions of two sources" "update/two-sources-one-1.3.5-two-1.2.2 update/two-sources-one-1.3.5-two-1.2.2" "$(attempted "one 1.3.5, two 1.2.2")"
+check "and the message of the attempt passes the commit-message check" "0" "$(
+  git -C "$d/origin" log -1 --format=%B update/two-sources-one-1.3.5-two-1.2.2 >"$d/message"
+  bash "$standard_root/scripts/check-commit-message.sh" "$d/message" >"$d/verdict" 2>&1
+  echo $?
+)"
+check "a version that still makes no branch name says so" " 1" "$(attempted 1..2) $(grep -c "is not a valid branch name" "$d/issue-head.md")"
+check "the step that retires old attempts keeps the branch the report names" "1" "$(grep -cF "KEEP: \${{ steps.report.outputs.branch }}" "$uwf")"
 
 echo "Test 47: a red refresh that held back healed fixes names what failed, and blames no predicate"
 d="$WORK/t47"
@@ -3336,6 +3361,9 @@ check "a lock refresh that drops healed fixes" "0 1" "$? $(grep -c 'one-fix anot
 publish_step package-update.yml "Push the verified update"
 written PKG=some-package OLDV=1.0.0-unstable-2026-01-01 NEWV=1.0.0-unstable-2026-01-02 AUTO_ADDED=
 check "an update" "0 chore(update): some-package 1.0.0-unstable-2026-01-02" "$? $(sed -n 1p "$d/message")"
+written PKG=some-package OLDV="one 1.3.4, two 1.2.2, three 1.1.2" NEWV="one 1.3.5, two 1.2.2, three 1.1.2, four 0.9.10" AUTO_ADDED=
+check "an update of several sources, whose versions do not fit on one line" "0 chore(update): move some-package to its newest versions 1" \
+  "$? $(sed -n 1p "$d/message") $(grep -c 'one 1.3.5, two 1.2.2' "$d/message")"
 written PKG=some-package OLDV=1 NEWV=2 AUTO_ADDED="new-dep"
 check "an update that adds a requirement" "0 1" "$? $(grep -c 'new-dep' "$d/message")"
 check "every commit a workflow writes carries a Test line" "0" "$(

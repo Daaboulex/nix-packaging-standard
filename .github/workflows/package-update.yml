@@ -296,7 +296,11 @@ jobs:
           if [ -n "${AUTO_ADDED}" ]; then
             why="$why New upstream python requirements added to the env: ${AUTO_ADDED}."
           fi
-          git commit -m "chore(update): ${PKG} ${NEWV}" -m "$(fold -s -w 72 <<<"$why")" \
+          subject="chore(update): ${PKG} ${NEWV}"
+          if [ "${#subject}" -gt 72 ]; then
+            subject="chore(update): move ${PKG} to its newest versions"
+          fi
+          git commit -m "$subject" -m "$(fold -s -w 72 <<<"$why")" \
             -m "Test: the flake checks, built by the run that made this commit"
           bash "$STD/push-verified.sh" "$BUILT_ON" "$BRANCH" update-retry
 
@@ -406,7 +410,7 @@ jobs:
           upstream-moved) heading="Upstream moved to another owner or name" ;;
           *) heading="Update failed" ;;
           esac
-          branch="update/$pkg-$NEW_VERSION"
+          branch="update/$pkg-$(printf '%s' "$NEW_VERSION" | tr -cs 'A-Za-z0-9._+-' '-')"
           pushed=no
           branch_note=""
           if [ "$error_type" = remirror-needed ] || [ "$error_type" = stalled ]; then
@@ -416,12 +420,13 @@ jobs:
           elif ! git check-ref-format --branch "$branch" >/dev/null; then
             branch_note="No attempt branch: '$branch' is not a valid branch name."
           else
+            echo "branch=$branch" >>"$GITHUB_OUTPUT"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             if push_log=$({ git checkout -B "$branch" &&
               git add -A &&
-              git commit --allow-empty -m "chore(update): keep the failed attempt at $NEW_VERSION" \
-                -m "The checks failed. This branch holds what the updater wrote." \
+              git commit --allow-empty -m "chore(update): keep the failed attempt" \
+                -m "$(fold -s -w 72 <<<"The checks failed. This branch holds what the updater wrote for $NEW_VERSION.")" \
                 -m "Test: none, the checks of this attempt failed" &&
               git -c credential.helper='!gh auth git-credential' push -f origin "$branch"; } 2>&1); then
               pushed=yes
@@ -470,7 +475,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9 (node24)
         env:
           PKG: ${{ needs.update.outputs.package_name }}
-          KEEP: ${{ (needs.update.result == 'failure' || needs.update.outputs.exit_code == '1' || needs.verify.result == 'failure') && needs.update.outputs.new_version || '' }}
+          KEEP: ${{ steps.report.outputs.branch }}
         with:
           script: |
             const pkg = process.env.PKG;
@@ -478,9 +483,7 @@ jobs:
               core.info('no package_name reported; leaving every branch alone');
               return;
             }
-            const keep = process.env.KEEP
-              ? `refs/heads/update/${pkg}-${process.env.KEEP}`
-              : '';
+            const keep = `refs/heads/${process.env.KEEP}`;
             const { data: refs } = await github.rest.git.listMatchingRefs({
               owner: context.repo.owner, repo: context.repo.repo,
               ref: `heads/update/${pkg}-`
